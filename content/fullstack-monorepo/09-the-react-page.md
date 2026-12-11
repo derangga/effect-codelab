@@ -2,7 +2,7 @@
 title: The React page
 order: 9
 slug: 09-the-react-page
-summary: A form and a list that read the atoms, a Vite proxy that lets the browser reach the server, and the whole app running with one command.
+summary: Build a form and a list that read the atoms, add a Vite proxy to reach the server, and run everything with one command.
 ---
 
 You can prove everything so far with `curl` and tests, but nobody uses a todo
@@ -34,10 +34,10 @@ export default defineConfig({
 })
 ```
 
-This is why the API has the `/api` prefix in [Declaring the API as a
-value](/learn/fullstack-monorepo/03-declaring-the-api), and why the client's
-`baseUrl` is just the page's own address. The Tailwind plugin only styles the
-page. It has nothing to do with Effect.
+This is why the API has the `/api` prefix from [Declaring the API as a
+value](/learn/fullstack-monorepo/03-declaring-the-api). It is also why the
+client's `baseUrl` is just the page's own address. The Tailwind plugin only
+styles the page. It has nothing to do with Effect.
 
 Three small files start the page:
 
@@ -145,7 +145,7 @@ Option.match(decodePayload({ title }), {
 })
 ```
 
-This gives you validation in the browser for free. The rule "1 to 200
+You get validation in the browser without writing any new rules. The rule "1 to 200
 characters" is written once, in `domain`, and both sides enforce it.
 
 `createTodo` comes from `useAtom(createTodoAtom, { mode: "promiseExit" })`.
@@ -349,12 +349,12 @@ Open [http://localhost:5173](http://localhost:5173). Then follow these steps:
    characters." and sends no request. Check the server terminal. It logged
    nothing.
 
-## The payoff
+## Rename a field and run the type check
 
-Go back to the promise from [The workspace
-shape](/learn/fullstack-monorepo/01-the-workspace-shape). In
-`packages/domain/src/Todo.ts`, rename the `title` field of `Todo` to `name`.
-Then, from the root, run:
+[The workspace shape](/learn/fullstack-monorepo/01-the-workspace-shape) said
+that a change to the shared part is checked against everything that uses it. Now
+test that. In `packages/domain/src/Todo.ts`, rename the `title` field of `Todo`
+to `name`. Then, from the root, run:
 
 ```sh
 bun run typecheck
@@ -374,12 +374,12 @@ Your line numbers match only if your files start with the same path comment as
 the code blocks in this track.
 
 One change in the shared package makes both apps fail the type check. Each one
-points at the exact line that still says `title`. In two separate repositories,
-the same rename would go out without any warning and break the page in
-production.
+points at the exact line that still says `title`. With two separate
+repositories, you could release the same rename without any warning, and the
+page would break in production.
 
 One place did not fail: the SQL in `TodoRepo`. A query is plain text, so
-TypeScript cannot read it. The test covers that gap. After the rename,
+TypeScript cannot read it. The test checks this part. After the rename,
 `bun run test` fails too, because the row from the database no longer matches
 the schema. Types catch what they can, and the test catches the rest. Rename
 the field back before you continue.
@@ -451,8 +451,8 @@ Then stop the other program, or run the server on another port and change the
 proxy to match.
 
 The fourth mistake is sending the raw input. Passing `{ title }` straight from
-the input to `createTodo` works for `"buy milk"` and fails for `" buy milk"`,
-because the client refuses to encode an untrimmed title. The save fails in the
+the input to `createTodo` works for `"buy milk"` and fails for `" buy milk"`.
+The client refuses to encode an untrimmed title. The save fails in the
 browser with "Could not save the todo." and never reaches the server. Always
 decode user input with the schema first.
 

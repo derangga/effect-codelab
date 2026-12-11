@@ -2,7 +2,7 @@
 title: The typed client
 order: 8
 slug: 08-the-typed-client
-summary: AtomHttpApi turns the shared API description into atoms that React can read, so the browser gets typed calls, loading states, and automatic refreshes without a hand-written fetch.
+summary: AtomHttpApi turns the shared API description into atoms for React, which give typed calls, loading states, and automatic refreshes without a hand-written fetch.
 ---
 
 A typical frontend has a file full of functions like this:
@@ -16,9 +16,9 @@ async function listTodos(): Promise<Todo[]> {
 
 This code repeats the path, the method, and the response type that the backend
 already declared. The `Promise<Todo[]>` is a guess. `res.json()` returns
-whatever arrived, and TypeScript trusts the function's word. Then each
-component adds a `useState` for loading, another for errors, and a `useEffect`
-to fetch again after a change.
+whatever arrived, and TypeScript believes the return type without checking. Then
+each component adds a `useState` for loading, another for errors, and a
+`useEffect` to fetch again after a change.
 
 This chapter replaces all of that with one small file,
 `apps/web/src/TodosClient.ts`.
@@ -195,9 +195,9 @@ that is always in one of three states:
 - Initial: the request has not finished yet.
 - Success: the value holds the list of `Todo`s.
 - Failure: the value holds a `TodoPersistenceError`, the error the endpoint
-  declared. A failure that nobody declared, such as the server being down, also
-  lands here. It arrives as a **defect**, an unexpected error that is not part
-  of the type. The next chapter shows both on screen.
+  declared. A failure that nobody declared, such as the server being down, is
+  also reported here. It arrives as a **defect**, an unexpected error that is
+  not part of the type. The next chapter shows both on screen.
 
 Nobody wrote `Todo[]` or `TodoPersistenceError` in this file. Both came from the
 description. If the server's endpoint changes its success type, the type of this
@@ -293,8 +293,8 @@ createTodo({ payload, reactivityKeys: [TODOS_KEY] })
 ```
 
 The mutation does not know which atoms show todos. The list does not know which
-buttons change them. They share only the word `"todos"`. It is kept in one
-constant, so a typo cannot split them.
+buttons change them. They share only the word `"todos"`. The code keeps it in
+one constant, so a typo cannot make the two sides differ.
 
 ## The whole file
 
@@ -369,7 +369,7 @@ export const todosAtom = TodosClient.query("todos", "list", { reactivityKeys: [T
 export const createTodoAtom = TodosClient.mutation("todos", "create")
 ```
 
-That is the whole data layer of the frontend. It has no `fetch`, no URL, and no
+That is all the data code in the frontend. It has no `fetch`, no URL, and no
 hand-written types.
 
 ## Check it works
@@ -405,5 +405,6 @@ there.
 
 ## Next
 
-The data layer is ready. [The React page](/learn/fullstack-monorepo/09-the-react-page)
+The frontend can now load and save todos.
+[The React page](/learn/fullstack-monorepo/09-the-react-page)
 reads these atoms from components, sets up Vite, and runs the whole app.

@@ -7,10 +7,10 @@ summary: Describe a todo once, in the shared package, as something that is both 
 
 A TypeScript type disappears when the code runs. You can write
 `type Todo = { title: string }`. But when JSON arrives from the network, nothing
-checks that `title` is there, or that it is a string. The type is a promise
-about the data, and nobody verifies it.
+checks that `title` is there, or that it is a string. The type only claims what
+the data looks like, and nobody checks that claim.
 
-The server and the web page both need that promise kept. So the todo goes into
+The server and the web page both need that check. So the todo goes into
 `packages/domain`, written as a **schema**. A schema is a description of data
 that works as a TypeScript type and as a check on real data. You write the shape
 once and get both. The [Schemas and domain
@@ -37,7 +37,7 @@ export type TodoId = typeof TodoId.Type
 label. The second line takes the TypeScript type from the schema, so there is no
 separate type to keep in sync.
 
-## A title that cleans itself
+## A title that is trimmed and checked
 
 A title typed into a form often has stray spaces, like `"  buy milk  "`. It
 should not be empty, and it should not be very long.
@@ -149,7 +149,7 @@ export class TodoPersistenceError extends Schema.TaggedError<TodoPersistenceErro
 ) {}
 ```
 
-Then make `packages/domain/src/index.ts` export it. This replaces the throwaway
+Then make `packages/domain/src/index.ts` export it. This replaces the temporary
 line from [The workspace shape](/learn/fullstack-monorepo/01-the-workspace-shape):
 
 ```ts
@@ -208,12 +208,12 @@ Schema.encodeSync(CreateTodoPayload)({ title: "  buy milk  " })
 //   at ["title"])
 ```
 
-This looks like a small detail now. It comes back in [The React
+This looks like a small detail now. It matters again in [The React
 page](/learn/fullstack-monorepo/09-the-react-page). The typed client encodes
 before it sends, and a title straight from an input box has spaces in it.
 
 Writing the type by hand next to the schema also causes trouble. A separate
-`type Todo = { ... }` compiles fine and slowly drifts from the schema. Always
+`type Todo = { ... }` compiles fine and slowly stops matching the schema. Always
 take the type from the schema with `typeof X.Type`.
 
 ## Next

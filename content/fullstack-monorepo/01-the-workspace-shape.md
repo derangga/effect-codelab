@@ -5,12 +5,13 @@ slug: 01-the-workspace-shape
 summary: Create the empty monorepo, with three packages that import each other by name, and the tools that check it.
 ---
 
-Put a backend and a frontend in two separate repositories and they drift apart.
-The backend renames `done` to `completed` and ships it. The frontend keeps
-reading `done` until someone notices that every checkbox is empty. Each side
-compiles on its own. The mistake sits in the gap between them.
+When a backend and a frontend live in two separate repositories, they slowly
+stop matching. The backend renames `done` to `completed` and releases the
+change. The frontend keeps reading `done` until someone notices that every
+checkbox is empty. Each side compiles on its own, so nothing checks one against
+the other.
 
-A **monorepo** closes that gap. It is one repository that holds several
+A **monorepo** solves this. It is one repository that holds several
 packages. A change to the shared part is checked against everything that uses
 it, in the same build. This chapter builds the empty shape of that repository.
 It has no Effect code yet, only folders, config files and one install.
@@ -28,9 +29,9 @@ monorepo/
 ```
 
 There is one rule, and it matters more than any tool. `server` and `web` may
-import `domain`. Nothing else imports anything. `domain` imports neither of
-them. If the server imported from `web`, a change to a button could break the
-backend, and the split would have no point.
+import `domain`. No other imports between these three packages are allowed, so
+`domain` imports neither of them. If the server imported from `web`, a change to
+a button could break the backend, and there would be no reason to split them.
 
 Make the folders:
 
@@ -70,10 +71,10 @@ and holds the commands you run from the top.
 }
 ```
 
-`workspaces` is the key line. It tells Bun that every folder under `apps/` and
-`packages/` is a package, and that packages can depend on each other by name.
-`bun --filter` runs a script in several packages at once. Later, `bun run dev`
-will start the server and the web page together.
+`workspaces` is the most important line. It tells Bun that every folder under
+`apps/` and `packages/` is a package, and that packages can depend on each other
+by name. `bun --filter` runs a script in several packages at once. Later,
+`bun run dev` will start the server and the web page together.
 
 ## TypeScript 7 and the Effect checker
 
@@ -281,9 +282,9 @@ For `apps/web/tsconfig.json`, which adds the browser types and JSX:
 
 ## Importing by name
 
-Here is what `workspaces` gives you. Give `domain` something to export. Later,
-you will add `export const greeting = "hello from domain"` to
-`packages/domain/src/index.ts`. This throwaway line in the server imports it:
+Here is what `workspaces` gives you. Suppose `domain` exports a `greeting`
+value from `packages/domain/src/index.ts`. You will add it in the next section.
+A temporary line in the server can then import it:
 
 ```ts twoslash
 // @filename: node_modules/@todo/domain/index.ts
@@ -318,7 +319,7 @@ Patched typescript at .../node_modules/@typescript/typescript-darwin-arm64/lib/t
 ```
 
 If you see that line, every future `tsc` run includes the Effect checks. Next,
-add the throwaway export `export const greeting = "hello from domain"` to
+add the temporary export `export const greeting = "hello from domain"` to
 `packages/domain/src/index.ts`. Then run:
 
 ```sh
@@ -348,7 +349,7 @@ was in the root `package.json`, the patch never happened. Run
 
 ## Next
 
-The workspace is empty but wired. [The todo in
+The workspace is empty, but its packages are connected. [The todo in
 Schema](/learn/fullstack-monorepo/02-the-todo-in-schema) puts the first real
 piece in `domain`: a description of a todo that works as a type and as a check
 on real data.

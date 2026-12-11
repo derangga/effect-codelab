@@ -10,8 +10,8 @@ summary: Build a todo app from an empty folder, with an Effect server, a React p
 
 Most full stack apps describe their data twice. The backend has a `Todo` type.
 The frontend has its own `Todo` type. The only thing that keeps them the same is
-a person who remembers to update both. Rename a field on one side and nothing
-complains until a user sees a blank screen.
+a person who remembers to update both. If you rename a field on one side, you
+get no error until a user sees a blank screen.
 
 This track builds a small todo app where that cannot happen. You create every
 file yourself, from an empty folder to a page in the browser. Each chapter ends
@@ -19,9 +19,9 @@ with a command that proves the step works.
 
 ## What you will build
 
-The app does two things: it adds a todo, and it lists all todos. That is small
-on purpose. Two features are enough to touch every layer of a real app, and the
-todo logic stays out of the way.
+The app does two things: it adds a todo, and it lists all todos. It is small on
+purpose. Two features are enough to use every part of a real app, and the todo
+logic stays simple.
 
 The code lives in one repository with three packages:
 
@@ -52,7 +52,7 @@ agreement every time you build.
   [Basic Effect](/learn/basic-effect) track if you want more detail.
 
 Every dependency in the `package.json` files is pinned to an exact version, with
-no `^` and no `latest`. These versions must not drift:
+no `^` and no `latest`. Do not change these versions:
 
 ```sh
 effect@4.1.5

@@ -2,7 +2,7 @@
 title: The repo over SQLite
 order: 4
 slug: 04-the-repo-over-sqlite
-summary: A SQLite connection built from config, one migration that creates the table, and a TodoRepo service, so nothing else in the server knows a database exists.
+summary: Connect to SQLite using config, create the table with a migration, and hide the database behind a TodoRepo service.
 ---
 
 The handler for `POST /api/todos` must save a todo. The quick way is to write
@@ -40,8 +40,8 @@ A **migration** is a numbered change to the database, such as "create the todos
 table". Each migration runs once. The migrator records which ones already ran in
 a table of its own. Say you add `0002_add_due_date` next week. Only that
 migration runs on the existing database. This is why you use migrations instead
-of `CREATE TABLE IF NOT EXISTS` at startup. The second change to the table has a
-place to go.
+of `CREATE TABLE IF NOT EXISTS` at startup. With migrations, you have somewhere
+to put the second change to the table.
 
 ```ts twoslash
 // apps/server/src/Sql.ts
@@ -95,7 +95,7 @@ Read the code from the top:
   real layer". It lets the SQLite layer depend on a config value that is only
   known at startup.
 - `SqlLayer` joins the two: it opens the database, then runs the migrations on
-  it. `Layer.provideMerge` feeds the connection into the migrator. It also keeps
+  it. `Layer.provideMerge` gives the connection to the migrator. It also keeps
   the connection available to everything built on top.
 
 ## Rows are untrusted data
@@ -230,7 +230,7 @@ These details are worth a closer look.
 
 The query aliases a column. The database column is `created_at`, but the `Todo`
 schema calls it `createdAt`. Writing `created_at as createdAt` in the select
-renames it on the way out, so the row fits the schema as is. Both queries need
+renames it in the result, so the row already matches the schema. Both queries need
 the same column list, so it lives in `selectColumns`. `sql.literal` pastes it
 into the query as plain SQL text. This is the one place where text goes into the
 query unescaped. Only give `sql.literal` a fixed string you wrote yourself,
@@ -246,8 +246,8 @@ sends `createdAt`, so a user cannot make a todo that claims to be from last year
 `Effect.fn` builds a named function that returns an effect, and here it takes two
 functions. The first holds the happy path, the steps that run when everything
 works. The second receives that effect and decides what happens to each failure.
-Keeping them apart lets you read the first function top to bottom without
-stepping over error handling. `Effect.fn` also gives the step a name,
+Keeping them apart lets you read the first function top to bottom, with no error
+handling in between. `Effect.fn` also gives the step a name,
 `"TodoRepo.insert"`, that shows up in traces, which are records of what the
 program ran.
 
@@ -391,7 +391,7 @@ program.pipe(Effect.provide(TodoRepo.layer.pipe(Layer.provide(TestSql))), Effect
 
 `":memory:"` asks SQLite for a database that lives in memory and disappears when
 the program ends. The migrator still runs on it, so the table exists.
-`Effect.provide` hands the layers to the program. `Effect.runPromise` is the
+`Effect.provide` gives the layers to the program. `Effect.runPromise` is the
 point where the program finally runs.
 
 ```sh
@@ -408,17 +408,18 @@ The newest todo comes first, as the `order by` asked. Delete `try.ts`, then run
 
 ## What people get wrong
 
-Lowercase config names. `Config.string` and `Config.int` do not exist in Effect
-v4. They are `Config.String` and `Config.Int`, with a capital first letter.
+The first mistake is writing config names in lowercase. `Config.string` and
+`Config.int` do not exist in Effect v4. They are `Config.String` and
+`Config.Int`, with a capital first letter.
 
-Letting `SqlError` escape. If the repository returned `SqlError` as is, every
-handler, and eventually the browser, would have to know about database errors.
-Turn it into your own error at the edge of the repository, where you still know
-what the query was for.
+The second mistake is letting `SqlError` leave the repository. If it returned
+`SqlError` as is, every handler, and eventually the browser, would have to know
+about database errors. Turn it into your own error at the edge of the
+repository, where you still know what the query was for.
 
-Expecting the folder to exist. If `DATABASE_PATH` points at a folder that is not
-there, SQLite fails at startup with an "unable to open database file" error.
-That is why the code has the `makeDirectory` line.
+The third mistake is expecting the folder to exist. If `DATABASE_PATH` points at
+a folder that is not there, SQLite fails at startup with an "unable to open
+database file" error. That is why the code has the `makeDirectory` line.
 
 ## Next
 

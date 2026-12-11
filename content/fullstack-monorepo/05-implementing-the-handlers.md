@@ -5,7 +5,7 @@ slug: 05-implementing-the-handlers
 summary: HttpApiBuilder connects each endpoint to the repository, and the compiler reports any endpoint you forget.
 ---
 
-The API description in `domain` declares two endpoints. The repository can
+The API description in `domain` declares two endpoints, and the repository can
 list and insert todos. Something must connect the two. When `GET /api/todos`
 arrives, it must call `findAll`. When `POST /api/todos` arrives, it must call
 `insert`. That connector is a **handler**, a function that answers one
@@ -15,7 +15,7 @@ In a typical Node server, a forgotten handler leaves a route that answers
 `404`. Nobody notices until a user clicks the button. Here the compiler
 reports a type error instead.
 
-## The compiler keeps the checklist
+## The compiler finds missing handlers
 
 `HttpApiBuilder.group` takes the API, a group name, and a function. That
 function adds one handler for each endpoint in the group. Try it with only one
@@ -371,30 +371,30 @@ $ tsc -p tsconfig.json
 ```
 
 That line is `bun` echoing the script. `tsc` printed nothing after it, so the
-package compiles. Now test the checklist yourself. Delete the
+package compiles. Now see the compiler find a missing handler. Delete the
 `.handle("create", ...)` part and run the typecheck again. Look for
 `Endpoint not handled: create` in the error. Put the code back before you move
 on.
 
 ## What people get wrong
 
-Validating the payload again. Other frameworks teach you to check
-`payload.title.length` inside the handler. Here the endpoint's schema already
+The first mistake is validating the payload again. Other frameworks teach you to
+check `payload.title.length` inside the handler. Here the endpoint's schema already
 made that check, and the handler never runs for a bad payload. A second check
-can drift away from the schema.
+can stop matching the schema.
 
-Asking for the repository inside every handler. Writing `yield* TodoRepo`
-inside each handler also works. It hides the dependency inside the request
-code. Ask once, at the top of the build function, so it is clear what the
-handlers need.
+The second mistake is asking for the repository inside every handler. Writing
+`yield* TodoRepo` inside each handler also works, but it hides the dependency
+inside the request code. Ask once, at the top of the build function, so it is
+clear what the handlers need.
 
-Providing the database here. It is tempting to add `Layer.provide(SqlLayer)`
-to `ApiLayer` and be done. Then a test cannot swap in a different database
-without rebuilding the whole stack. Leave the choice of database to the entry
-point.
+The third mistake is providing the database in `Http.ts`. It is tempting to add
+`Layer.provide(SqlLayer)` to `ApiLayer` and stop there. Then a test cannot swap
+in a different database without rebuilding the whole stack. Leave the choice of
+database to the entry point.
 
 ## Next
 
-Everything is wired except the last two pieces: a database and a port.
+Everything is connected except the last two pieces: a database and a port.
 [Serving it](/learn/fullstack-monorepo/06-serving-it) adds both and makes the
 first real request.

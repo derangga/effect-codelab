@@ -2,7 +2,7 @@
 title: Testing the API
 order: 7
 slug: 07-testing-the-api
-summary: Run the real server in a test with an in-memory database, call it with a client made from the API description, and see why the tests run under Bun.
+summary: Test the real server with an in-memory database, using a client made from the API description, and learn why the tests need Bun.
 ---
 
 The curl commands in [Serving it](/learn/fullstack-monorepo/06-serving-it)
@@ -216,9 +216,10 @@ const TestLayer = HttpRouter.serve(ApiLayer, { disableLogger: true, disableListe
 ```
 
 The test layer reuses `MigratorLayer` from `Sql.ts`, so the test database gets
-its table from the same migration as production. The `disableLogger` options
-keep the test output quiet. The server uses `Layer.provideMerge` instead of
-`Layer.provide`, so the HTTP client it creates stays available to the tests.
+its table from the same migration as production. The `disableLogger` and
+`disableListenLog` options keep the test output quiet. The server uses
+`Layer.provideMerge` instead of `Layer.provide`, so the HTTP client it creates
+stays available to the tests.
 
 The "R" in the code comment is the third slot of `Effect<Success, Error,
 Requirements>`. That slot lists what an effect needs before it can run. Swapping
@@ -463,17 +464,17 @@ layer(TestLayer)("TodosApi", (it) => {
 
 The first test uses `HttpApiClient.make(TodosApi)`. It reads the same
 description the server was built from and returns a typed client, with
-`client.todos.create(...)` and `client.todos.list()`. The next chapter builds
-the same kind of client for the browser. The test contains no URL. `first` is a real `Todo`, and
-its `createdAt` is a real `DateTime` decoded from the JSON response.
+`client.todos.create(...)` and `client.todos.list()`. This test contains no URL.
+`first` is a real `Todo`, and its `createdAt` is a real `DateTime` decoded from
+the JSON response. The next chapter builds the same kind of client for the
+browser.
 
 The other two tests send a plain HTTP request instead, with a JSON body built by
 hand. The code comment gives the reason. The typed client checks a payload
 before it sends it, and `"  spaced  "` is not a valid title until the server
-trims it. This is the "trimming only works one way" note from
-[The todo in Schema](/learn/fullstack-monorepo/02-the-todo-in-schema). To test
-how the server handles messy input, you must send that input without the typed
-client.
+trims it. As [The todo in Schema](/learn/fullstack-monorepo/02-the-todo-in-schema)
+showed, trimming works in one direction only. To test how the server handles
+messy input, you must send that input without the typed client.
 
 ## Check it works
 

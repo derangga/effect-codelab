@@ -215,9 +215,10 @@ Biome, the code formatter, puts the whole pipe on one line because it fits in
 - `Layer.launch` turns the finished layer into an effect. That effect builds
   everything and keeps running until you stop it.
 - `BunRuntime.runMain` starts the program. It also listens for `Ctrl+C`. When
-  you press it, it shuts down in reverse order: the server stops taking
-  requests, then the database connection closes. You never write a shutdown
-  hook, because every layer already knows how to clean up what it opened.
+  you press those keys, the program shuts down in reverse order: the server
+  stops taking requests, then the database connection closes. You never write
+  shutdown code, because every layer already knows how to clean up what it
+  opened.
 
 The whole program is now one stack of layers:
 
@@ -298,7 +299,8 @@ curl -s localhost:3000/api/todos
 [{"id":2,"title":"write docs",...},{"id":1,"title":"buy milk",...}]
 ```
 
-The newest todo comes first. Now send a title of only spaces. Add `-i` to see the status:
+The newest todo comes first. Now send a title of only spaces. Add `-i` to see
+the status:
 
 ```sh
 curl -si -X POST localhost:3000/api/todos \
@@ -340,25 +342,26 @@ again, because the migration runs only once.
 
 ## What people get wrong
 
-Starting the server from the wrong folder. `data/todos.db` is relative to the
-folder you start in. If you run `bun src/main.ts` from `apps/server`, the file
-lands in `apps/server/data`. If you run it from the repository root, you get a
-second, empty database in `./data`. The `bun run dev` script always runs inside
-`apps/server`, which is one more reason to use it.
+The first mistake is starting the server from the wrong folder. `data/todos.db`
+is relative to the folder you start in. If you run `bun src/main.ts` from
+`apps/server`, the file is created in `apps/server/data`. If you run it from the
+repository root, you get a second, empty database in `./data`. The `bun run dev`
+script always runs inside `apps/server`, which is one more reason to use it.
 
-Expecting an error message in the 400 body. The response body is empty on
-purpose. The caller learns that the request was bad, and the server does not
-echo their input back. Look in the server log for the details while you
-develop.
+The second mistake is expecting an error message in the 400 body. The response
+body is empty on purpose. The caller learns that the request was bad, and the
+server does not send their input back. Look in the server log for the details
+while you develop.
 
-Curl answering with a web page. If `curl localhost:3000/api/todos` prints HTML
-instead of JSON, another program is already using port 3000, often another dev
-server. [The React page](/learn/fullstack-monorepo/09-the-react-page) explains
-how to find it. Until you read it, start the server with
-`PORT=3100 bun run dev` and send your curl requests to that port.
+The third mistake is leaving another program on port 3000. If
+`curl localhost:3000/api/todos` prints HTML instead of JSON, another program is
+already using that port, often another dev server. [The React
+page](/learn/fullstack-monorepo/09-the-react-page) explains how to find it.
+Until you read it, start the server with `PORT=3100 bun run dev` and send your
+curl requests to that port.
 
-Forgetting the `/api` prefix. `curl localhost:3000/todos` answers
-`404 Not Found`. The prefix from
+The fourth mistake is forgetting the `/api` prefix. `curl localhost:3000/todos`
+answers `404 Not Found`. The prefix from
 [Declaring the API as a value](/learn/fullstack-monorepo/03-declaring-the-api)
 is part of every path.
 

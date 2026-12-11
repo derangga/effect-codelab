@@ -202,15 +202,15 @@ Delete `try.ts`, then run `bun run typecheck` once more.
 
 ## What people get wrong
 
-Putting handler code in the shared package. It is tempting to write the handlers
-right next to the endpoints. Do not do it. The web page imports
-`packages/domain`, and everything in it ends up in the browser bundle. If
-`domain` imported the database driver, Vite would try to bundle SQLite into a
+The first mistake is putting handler code in the shared package. It is tempting
+to write the handlers right next to the endpoints. Do not do it. The web page
+imports `packages/domain`, and everything in it ends up in the browser bundle.
+If `domain` imported the database driver, Vite would try to bundle SQLite into a
 web page. Keep `domain` to schemas and descriptions only.
 
-Forgetting that the prefix is part of the path. After `.prefix("/api")`, the list
-endpoint is `GET /api/todos`, not `GET /todos`. When you test with `curl` later,
-include the `/api`.
+The second mistake is forgetting that the prefix is part of the path. After
+`.prefix("/api")`, the list endpoint is `GET /api/todos`, not `GET /todos`. When
+you test with `curl` later, include the `/api`.
 
 ## Next
 
