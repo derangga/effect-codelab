@@ -2,36 +2,37 @@
 title: Filling the trace
 order: 5
 slug: 05-filling-the-trace
-summary: Name the steps the first trace was missing, give every span a Service.method name, and put the user id on the span without writing down the email.
+summary: Add spans for the steps the first trace missed, name every span Service.method, and add the user id to the span without recording the email.
 ---
 
-The first trace answered nothing. The request took 61 milliseconds, the `login`
-span took 60 of them, and its only child accounted for 70 microseconds. Three
-things were wrong, and each has a small fix.
+The first trace did not tell you much. The request took 61 milliseconds, the
+`login` span took 60 of them, and its only child took just 70 microseconds. The
+trace has three problems, and each one has a small fix.
 
-Some steps have no span at all: hashing, signing, and the lookup by email. Some
-spans have names that will not survive growing: `login` and `register` say what
-a function does but not where it lives, while the repository's own spans are
-called `UserRepo.insert`. And a trace of a failing login cannot say whose account
-it was.
+First, some steps have no span at all: hashing the password, signing the token,
+and looking up the user by email. Second, some span names will cause confusion
+as the code grows. `login` and `register` say what a function does, but not
+where it lives, while the repository's spans have names like `UserRepo.insert`.
+Third, the trace of a failed login cannot tell you whose account it was.
 
 ## One naming rule
 
-Every span gets a name of the form `Service.method`. The name is the first thing
-you read in a waterfall, and later it becomes a label on every metric, so it has
-to say where to look. `findById` could be the repository's or a handler's.
-`UserRepo.findById` can only be one thing.
+Give every span a name in the form `Service.method`. The name is the first thing
+you read in a waterfall. Later, it also becomes a label on every metric. So the
+name has to tell you where to look. `findById` could belong to the repository or
+to a handler. `UserRepo.findById` can only mean one thing.
 
-The repository already follows the rule without help. `SqlModel.makeRepository`
-was given `spanPrefix: 'UserRepo'` in the track before, and that is why
-`UserRepo.insert` and `UserRepo.findById` showed up in the first place. The rest
-of the code gets brought in line with it.
+The repository already follows this rule, and you did not have to do anything
+extra. In the earlier track, you passed `spanPrefix: 'UserRepo'` to
+`SqlModel.makeRepository`. That is why you get spans named `UserRepo.insert` and
+`UserRepo.findById`. Now you will make the rest of the code follow the same rule.
 
 ## Naming a function
 
-`Effect.fn` with a string first makes a span every time the function runs. You
-have used the generator form already. The same call also wraps a plain function
-that returns an effect, so the hasher and the token service change very little:
+When you give `Effect.fn` a string first, it makes a span every time the
+function runs. You have already used it with a generator function. It can also
+wrap a plain function that returns an effect, so the password hasher and the
+token service need only small changes:
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -291,24 +292,27 @@ export const CrashHandlerLayer = Layer.succeed(CrashHandler, (httpEffect) =>
 )
 ```
 
-Read the highlighted lines. In each, the function that was there before is the
-same, and it now sits inside `Effect.fn('...')(` and a closing parenthesis. The
-body did not change, so the errors did not change either. The three
-`Effect.promise` calls still turn a rejection into a defect, and `Tokens.verify`
-still fails with a typed error through `Effect.tryPromise`. A span records what
-happened. It does not catch anything.
+Look at the highlighted lines. Each function is the same as before, but now it
+sits between `Effect.fn('...')(` and a closing parenthesis. The function bodies
+did not change, so their errors did not change either. If a promise rejects, the
+three `Effect.promise` calls still turn that into a defect, which is Effect's
+word for an unexpected error. `Tokens.verify` uses `Effect.tryPromise`, so it
+still fails with a typed error. A span records what happened. It does not catch
+anything.
 
-`verifyToken` was already traced, as `verifyToken`. It becomes
+`verifyToken` already had a span, named `verifyToken`. Its new name is
 `Authorization.verifyToken`, after the middleware it belongs to.
 
-The `bearer` function a few lines below has no span and should not get one. It
-is `Effect.fn` with only a body, and as the first chapter said, a function with
-no name is invisible to the tracer. `verifyToken` and the `Tokens` call inside
-it already show everything that function does.
+The `bearer` function a few lines below has no span, and it does not need one. It
+calls `Effect.fn` with only a function body and no name. As
+[Traces, logs and metrics](/learn/observability/01-traces-logs-metrics)
+explained, the tracer cannot see a function with no name. The spans for
+`verifyToken` and the `Tokens` call inside it already show everything that
+`bearer` does.
 
-`findByEmail` is the odd one, because it is not a function you wrote. It is what
-`SqlSchema.findOneOption` returns, which is itself a function from a request to
-an effect. `Effect.fn` takes it as it is:
+`findByEmail` is different, because you did not write the function yourself.
+`SqlSchema.findOneOption` returns it, and it is a function that takes a request
+and returns an effect. So you can pass it to `Effect.fn` as it is:
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -494,17 +498,17 @@ export class UserRepo extends Context.Service<UserRepo>()('UserRepo', {
 }
 ```
 
-## Naming a value, and a name for the handlers
+## Naming the handlers, including a value
 
-The handlers get the same treatment, with one difference. `register` and `login`
-are functions, so their `Effect.fn('register')` just becomes
-`Effect.fn('AuthHandlers.register')`, and `login` likewise.
+The handlers change in the same way, with one exception. `register` and `login`
+are functions, so you only change the name. `Effect.fn('register')` becomes
+`Effect.fn('AuthHandlers.register')`, and `login` changes the same way.
 
-`me` is not a function. It is an effect you hand over as it is, with no
-arguments. `Effect.fn` has nothing to wrap, so the span comes from
-`Effect.withSpan`, which names any effect value and goes at the end of its pipe.
-Use `Effect.fn` for functions and `Effect.withSpan` for values, and the tracer
-sees no difference.
+`me` is not a function. It is an effect value that takes no arguments, so
+`Effect.fn` has no function to wrap. Instead, you create its span with
+`Effect.withSpan`, which can name any effect value. Put it at the end of the
+effect's `pipe`. Use `Effect.fn` for functions and `Effect.withSpan` for values.
+The tracer treats both the same way.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -858,60 +862,68 @@ export const AuthHandlers = HttpApiBuilder.group(AuthApi, 'auth', (handlers) =>
 )
 ```
 
-## Putting the user on the span
+## Adding the user id to the span
 
-`Effect.annotateCurrentSpan('userId', ...)` adds an attribute to whichever span
-is running. In `login` that is `AuthHandlers.login`, and in `me` it is
-`AuthHandlers.me`. Once a request has failed, the trace is what you have, and
-a user id on it turns "somebody failed to log in" into "this account did".
+`Effect.annotateCurrentSpan('userId', ...)` adds an attribute to the span that is
+running now. In `login`, that is `AuthHandlers.login`. In `me`, it is
+`AuthHandlers.me`. After a request fails, the trace is the evidence you have.
+With a user id on it, you know more than "somebody failed to log in". You know
+which account it was.
 
-The id goes on and the email does not, and that is deliberate. An attribute is
-stored with the trace, searchable by anyone with access to Grafana, copied into
-every export, and kept as long as the trace is. A user id is a key that means
-nothing without your database. An email address is personal data, and for a
-failed login it is whatever the caller typed. People do paste passwords into the
-wrong field, and a trace that keeps the field keeps the password.
+You record the id, but not the email, and that is on purpose. An attribute is
+stored with the trace. Anyone with access to Grafana can search for it. It is
+copied every time the data is exported, and it is kept as long as the trace is. A
+user id is only a key, and it means nothing without your database. An email
+address is personal data. In a failed login, it is also just whatever the caller
+typed. People do paste passwords into the wrong field. If your trace saves that
+field, it saves the password.
 
-That is also why the annotation sits inside `if (Option.isSome(found))`. An
-unknown email has no user, so the span has no `userId`, and nothing is recorded
-about the request's input at all.
+That is also why the annotation is inside `if (Option.isSome(found))`. If the
+email is unknown, there is no user, so the span gets no `userId`, and nothing
+from the request's input is recorded at all.
 
-Effect's other defaults agree. The statement on a `sql.execute` span is stored
-with `?` where the values go, so the email in `findByEmail`'s query is never in
-the trace. And the server span records request headers but replaces
-`Authorization` with `<redacted>`, so a bearer token does not leak either.
+Effect's own defaults are careful in the same way. A `sql.execute` span stores
+the SQL statement with `?` in place of the values, so the email in the
+`findByEmail` query never reaches the trace. The server span records the request
+headers, but it replaces the `Authorization` value with `<redacted>`. So a bearer
+token does not leak either.
 
-## Look again
+## Look at the trace again
 
-`bun --watch` restarted the API when you saved the files. Run the four requests
-from the last chapter again, find the trace of the good login, and open it:
+`bun --watch` restarted the API when you saved the files. Send the four requests
+from the last chapter again. Then find the trace of the successful login and open
+it:
 
 ![Grafana trace view of POST /login with six spans: http.server POST of 57ms, AuthHandlers.login, UserRepo.findByEmail with a sql.execute under it, PasswordHasher.verify of 55ms, and Tokens.issue of 954 microseconds](/images/observability-filled-trace.webp)
 
-Six spans now, and the 60 missing milliseconds have a name.
-`PasswordHasher.verify` takes 55 of the 57. Looking up the user took 143
-microseconds, and signing the token took 954. The password hash is slow on
-purpose, as the hashing chapter said, and now you can see how much of every
-login it is.
+Now there are six spans, and you can see where the missing 60 milliseconds went.
+`PasswordHasher.verify` takes 55 of the 57 milliseconds. Looking up the user took
+143 microseconds, and signing the token took 954. Password hashing is slow on
+purpose, as [Hashing the password](/learn/http-auth-api/04-hashing-the-password)
+explained. Now you can see how much of each login it takes.
 
-The other endpoints fill in the same way. A `/register` trace shows
-`AuthHandlers.register` over `UserRepo.findByEmail`, `PasswordHasher.hash` and
-`UserRepo.insert`. A `/me` trace shows `Authorization.verifyToken` over
-`Tokens.verify`, then `AuthHandlers.me` over `UserRepo.findById`. The two are
-siblings, because the middleware finishes before the handler starts.
+The traces for the other endpoints are complete too. In a `/register` trace,
+`AuthHandlers.register` has three children: `UserRepo.findByEmail`,
+`PasswordHasher.hash` and `UserRepo.insert`. In a `/me` trace,
+`Authorization.verifyToken` has the child `Tokens.verify`, and
+`AuthHandlers.me` has the child `UserRepo.findById`.
+`Authorization.verifyToken` and `AuthHandlers.me` are siblings, which means they
+sit side by side under the same parent. That is because the middleware finishes
+its check before the handler starts.
 
 ## What people get wrong
 
-Annotating what is easy to reach instead of what is safe. The payload is right
-there in `login`, and `Effect.annotateCurrentSpan('email', payload.email)` is
-one line. It works, and it puts every typed email address, and every password
-pasted in the wrong box, into a store you do not control the retention of. If
-you want to know who, annotate the id. If you do not have an id, you do not know
-who, and that is the correct thing for the trace to say.
+A common mistake is to record whatever is easy to reach, without asking if it is
+safe. In `login`, the payload is right there, and
+`Effect.annotateCurrentSpan('email', payload.email)` is only one line. It works.
+But it saves every email address anyone types, and every password pasted into the
+wrong box, in a system where you do not control how long data is kept. If you
+want to know who it was, record the id. If you have no id, you do not know who it
+was, and the trace should say exactly that.
 
 ## Next
 
-The trace is complete for a login that works. A login that fails is the one you
-will actually go looking for,
-and [when login fails](/learn/observability/06-when-login-fails) follows one
-from the 401 to its span, its log line, and back.
+The trace for a successful login is now complete. But the login you will really
+need to investigate is a failed one.
+[When login fails](/learn/observability/06-when-login-fails) follows a failed
+login from the 401 response to its span, to its log line, and back.

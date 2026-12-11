@@ -2,23 +2,25 @@
 title: The dashboard
 order: 8
 slug: 08-the-dashboard
-summary: The three queries as a provisioned Grafana dashboard, written out whole, and how to edit it in the browser and bring the change back into the file.
+summary: The three queries as a Grafana dashboard loaded from a file, shown in full, and how to edit it in the browser and copy the change back into the file.
 ---
 
-The queries from the last chapter work, and a query is not something you leave
-open on a second monitor. A chart is. Grafana can hold the three as a dashboard,
-and the only question is where that dashboard lives.
+The queries from the last chapter work, but a query is not something you keep
+open on a second monitor to watch. A chart is. Grafana can show the three queries
+as a dashboard, which is a page of charts. The only question is where to keep
+that dashboard.
 
-By default a dashboard is clicked together in the browser and kept in Grafana's
-own database. Delete `.data/`, or hand the project to a colleague, and it is
-gone. So this one is a file. Grafana reads it at startup, and the stack already
-knows where to look, because the dashboards file from
+By default, you build a dashboard by clicking in the browser, and Grafana keeps
+it in its own database. If you delete `.data/`, or give the project to a
+colleague, the dashboard is gone. So this one is a file. Grafana reads it when it
+starts. It already knows where to look, because the dashboards file from
 [the stack's configs](/learn/observability/02-the-stacks-configs) points at the
-folder it sits in.
+folder that it sits in. A dashboard loaded from a file like this is called a
+provisioned dashboard.
 
 ## The file
 
-Save it next to that file, as
+Save the new file next to the dashboards file, as
 `observability/grafana/provisioning/dashboards/auth-api.json`:
 
 ```json title="observability/grafana/provisioning/dashboards/auth-api.json"
@@ -149,71 +151,76 @@ Save it next to that file, as
 }
 ```
 
-It is long because JSON is, and short on ideas. The top level names the dashboard:
-`uid` becomes its address, `refresh` is how often the charts reload, and `time` is
-the window they open on. `uid` is the one worth keeping stable, since the URL
-`http://127.0.0.1:3001/d/auth-api` is built from it.
+The file is long because JSON is wordy, but it has only a few ideas in it. The
+top level describes the dashboard: `uid` sets its address, `refresh` is how often
+the charts reload, and `time` is the time range they show when you open it. Do
+not change `uid` later, because the URL `http://127.0.0.1:3001/d/auth-api` is
+built from it.
 
-Each entry in `panels` is one chart. `type: "timeseries"` is a line chart over time.
-`gridPos` places it on a 24 column grid, where `w: 8` is a third of the width, so
-three panels at `x` of 0, 8 and 16 fill a row. `datasource` points at the
-Prometheus source by the fixed `uid` the data sources file gave it.
+Each entry in `panels` is one chart. `type: "timeseries"` means a line chart over
+time. `gridPos` places the chart on a grid that is 24 columns wide. `w: 8` is one
+third of the width, so three panels with `x` set to 0, 8 and 16 fill one row.
+`datasource` points at the Prometheus data source by the fixed `uid` that the
+data sources file gave it.
 
 Inside a panel, `targets` holds the queries. Each `expr` is a query from the last
-chapter, character for character, and `legendFormat` turns a label into the line's
-name: `{{http_route}}` writes `/login` under the line for that route.
-`fieldConfig.defaults.unit` is what makes `reqps` read as "req/s" and `ms` as
-milliseconds, and `fillOpacity: 0` leaves the lines unfilled so overlapping routes
-stay readable.
+chapter, character for character. `legendFormat` uses a label to name each line:
+with `{{http_route}}`, the legend under the chart shows `/login` for the line of
+that route. `fieldConfig.defaults.unit` sets how values are shown, so `reqps`
+reads as "req/s" and `ms` as milliseconds. `fillOpacity: 0` leaves the area under
+each line empty, so you can still read routes whose lines overlap.
 
 Grafana picks up a new file in about ten seconds, with no restart. Send some
-traffic, using the loop from the last chapter, and open the dashboard:
+traffic with the loop from the last chapter, then open the dashboard:
 
 ![The Auth API dashboard in Grafana with three panels: requests per second by route, failed logins per second, and p95 latency by route, each showing lines for /login, /me and /register](/images/observability-dashboard.webp)
 
-Three charts, from three queries, with no application code behind them. The
-failed logins line follows the wrong passwords you send, and the p95 for `/me`
-sits far below the other two.
+You get three charts from three queries, with no application code behind them.
+The line for failed logins follows the wrong passwords you send, and the p95 for
+`/me` is far lower than the other two.
 
-## Editing it in the browser
+## Edit the dashboard in the browser
 
-A file is a good place to keep a dashboard and a poor place to design one. Grafana's
-editor shows the result as you go, so the usual way to change a chart is to change
-it there. The provisioning file allows that: `allowUiUpdates: true` is the line
-that does it.
+A file is a good place to keep a dashboard, but a poor place to design one.
+Grafana's editor shows the result while you work, so the usual way to change a
+chart is to change it there. The dashboards file allows this with the line
+`allowUiUpdates: true`.
 
 Click **Edit** at the top right. Open a panel's menu and choose **Edit** to change
-its query, title or unit, then use **Save dashboard**.
+its query, title or unit. Then use **Save dashboard**.
 
-Where that save goes is the part to understand. It goes into Grafana's database,
-under `.data/grafana/`, and the JSON file does not change. The two now disagree,
-and the database wins until the file is edited. If you reset `.data/`, the file is
-loaded again and the change is lost.
+It is important to understand where that save goes. It goes into Grafana's
+database, under `.data/grafana/`, and the JSON file does not change. Now the
+database and the file are different, and Grafana uses the database version until
+someone edits the file. If you reset `.data/`, Grafana loads the file again and
+your change is lost.
 
-To keep the change, take the dashboard out of Grafana and put it in the file. Open
-the dashboard, then **Export** and **Export as JSON**:
+To keep the change, export the dashboard from Grafana and put it in the file.
+Open the dashboard, then choose **Export** and **Export as JSON**:
 
 ![The Export dashboard JSON drawer in Grafana showing the dashboard as JSON, with a switch for exporting to another instance and buttons to download, copy or cancel](/images/observability-export-json.webp)
 
-Leave **Export the dashboard to use in another instance** off. Turned on, it swaps
-the data source references for placeholders that another Grafana is meant to
-fill in, and the panels here point at a data source by its fixed `uid` on purpose.
+Leave **Export the dashboard to use in another instance** off. When it is on,
+Grafana replaces the data source references with placeholders that another
+Grafana is expected to fill in. The panels here point at a data source by its
+fixed `uid` on purpose.
 
 Choose **Download file** or **Copy to clipboard**, and replace the contents of
-`auth-api.json` with what you got. The exported file is a good deal longer than
-the one above: 328 lines against 125 in a test run. It is the same dashboard with
-every default Grafana fills in written out, and it is valid as it is. Within ten
-seconds Grafana loads it, and from then on the file and the database agree.
+`auth-api.json` with what you got. The exported file is much longer than the one
+above: in a test run it had 328 lines, compared with 125. It is the same
+dashboard, with every default that Grafana fills in now written out, and it works
+as it is. Within ten seconds Grafana loads it, and from then on the file and the
+database match.
 
-Then `git diff` shows exactly what you changed in the chart, which is the reason
-to do all this.
+Now `git diff` shows exactly what you changed in the chart, which is the reason
+for all these steps.
 
-## Checking it against real data
+## Check the dashboard against real data
 
 A query in a JSON file can be wrong without anyone noticing, because a chart with
-a typo just stays empty. This script reads the dashboard back from Grafana,
-runs every panel's query against Prometheus, and reports the ones that return
-nothing. Save it as `observability/check-dashboard.ts`:
+a typo in its query just stays empty. This script reads the dashboard back from
+Grafana, runs the query of every panel against Prometheus, and reports the ones
+that return nothing. Save it as `observability/check-dashboard.ts`:
 
 ```ts twoslash
 // observability/check-dashboard.ts
@@ -266,7 +273,7 @@ const program = Effect.gen(function* () {
 Effect.runPromise(program)
 ```
 
-With some recent traffic:
+Run it after you have sent some recent traffic:
 
 ```sh
 bun observability/check-dashboard.ts
@@ -278,27 +285,29 @@ ok   Failed logins per second (1 series)
 ok   p95 latency by route (3 series)
 ```
 
-It asks Grafana for the dashboard rather than reading the file, so it checks what
-is loaded, including an edit you saved in the browser and have not exported yet. A
-query that Prometheus rejects as invalid counts as no data too, and shows as
-`FAIL`. A query that is valid and returns nothing, because there has been no
-traffic in the last minute, does as well, so send some requests first.
+The script asks Grafana for the dashboard instead of reading the file. So it
+checks what Grafana has loaded, including a change that you saved in the browser
+and have not exported yet. A query that Prometheus rejects as invalid also counts
+as no data, and shows as `FAIL`. So does a valid query that returns nothing
+because there has been no traffic in the last minute. That is why you send some
+requests first.
 
 ## What people get wrong
 
-Saving in Grafana and expecting the file to follow. **Save dashboard** feels like
-the end of the job, the chart looks right, and the repository has not changed. The
-edit lives only in `.data/`, so it disappears when someone else clones the project
-or you reset the stack. The export is the step that makes it real.
+Saving in Grafana and expecting the file to change too. After you click
+**Save dashboard**, the job feels finished and the chart looks right, but the
+repository has not changed. The edit exists only in `.data/`. Someone else who
+clones the project does not get it, and you lose it when you reset the stack.
+Only the export makes the change permanent.
 
 ## Where to go from here
 
-The API now answers three questions it could not before: why was this request
-slow, what happened to this login, and how often does it fail. None of it needed
-a change to a handler beyond a name and an attribute.
+The API can now answer three questions that it could not answer before: why was
+this request slow, what happened to this login, and how often do logins fail.
+None of this needed a change to a handler, apart from a name and an attribute.
 
-From here, the stack is yours to point somewhere real. The collector's three
-exporters are the only addresses to change to send the same data to a hosted
-backend, and the API will not notice. If you want an app to put in front of this
-API, the [Fullstack Monorepo](/learn/fullstack-monorepo) track builds one, with a
-typed client and a React page.
+From here, you can point the stack at something real. To send the same data to a
+hosted backend, you only change the addresses of the collector's three exporters,
+and the API will not notice. If you want an app to put in front of this API, the
+[Fullstack Monorepo](/learn/fullstack-monorepo) track builds one, with a typed
+client and a React page.

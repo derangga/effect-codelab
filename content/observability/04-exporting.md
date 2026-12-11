@@ -2,32 +2,35 @@
 title: Exporting
 order: 4
 slug: 04-exporting
-summary: One layer in main.ts sends every span and log record to the collector, and the first trace shows which spans the API is still missing.
+summary: Add one layer to main.ts that sends every span and log record to the collector, then use the first trace to see which spans the API is still missing.
 ---
 
-The stack is running and the API does not know it exists. Spans are being built
-and thrown away, and logs are going to the console and nowhere else. Sending
-them out takes one layer, and the interesting part is how little else changes.
+The stack is running, but the API does not know it exists. The API builds spans
+and then throws them away. Its logs go to the console and nowhere else. You need
+only one layer to send both out, and very little else changes.
 
-The layer is `Otlp.layerFromConfig`. It builds the three exporters from chapter
-one, the one for traces, the one for logs and the one for metrics, and reads
-where to send them from environment variables. You already wrote those, in
-[running the stack](/learn/observability/03-running-the-stack).
+The layer is `Otlp.layerFromConfig`. It builds three
+[exporters](/learn/observability/01-traces-logs-metrics): one for traces, one for
+logs and one for metrics. It reads where to send the data from environment
+variables. You already wrote those in
+[Running the stack](/learn/observability/03-running-the-stack).
 
 ## The layer
 
-`Otlp.layerFromConfig` cannot work alone, and it asks for two things.
+`Otlp.layerFromConfig` cannot work alone. It needs two things.
 
-It needs an **HTTP client**, because OTLP is plain HTTP and something has to make
-the requests. `FetchHttpClient.layer` is one built on the `fetch` that Bun
-already has. And it needs a **serialization**, which decides how a batch of
-spans becomes bytes in the request body. `OtlpSerialization.layerJson` writes
-JSON, which the collector's HTTP port accepts and which you can read in a
-network trace if you ever need to. A protobuf version, `layerProtobuf`, is there
-too, and is smaller on the wire.
+First, it needs an HTTP client, which is the code that makes the requests,
+because OTLP is plain HTTP. `FetchHttpClient.layer` is an HTTP client built on
+the `fetch` function that Bun already has.
 
-Put the three together as `TelemetryLive`, then give it to the server. The
-highlighted lines are the whole change to `src/main.ts`:
+Second, it needs a serialization, which decides how a batch of spans turns into
+bytes in the request body. `OtlpSerialization.layerJson` writes JSON. The
+collector's HTTP port accepts JSON, and you can read it in a network trace if you
+ever need to. There is also a protobuf version, `layerProtobuf`, which sends
+fewer bytes over the network.
+
+Combine the three layers into `TelemetryLive`, then give it to the server. The
+highlighted lines are the only change to `src/main.ts`:
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -427,64 +430,64 @@ const ServerLive = HttpRouter.serve(ApiLive).pipe(
 BunRuntime.runMain(Layer.launch(ServerLive))
 ```
 
-`TelemetryLive` is provided to `ServerLive`, the outermost layer, so that the
-tracer and the logger are in place for everything the server runs. Placement
-matters here. Provide it only to `ApiLive` and your handlers' spans are still
-exported, but the span the server opens around each request is not, and neither
-is the `Sent HTTP response` log line. Both are created outside `ApiLive`.
+You provide `TelemetryLive` to `ServerLive`, the outermost layer. That way, the
+tracer and the logger are ready for everything the server runs. Where you put it
+matters. If you provide it only to `ApiLive`, your handlers' spans are still
+exported. But two things are not: the span the server opens around each request,
+and the `Sent HTTP response` log line. The server creates both outside `ApiLive`.
 
 If you added the Scalar docs in the bonus chapter, your `main.ts` has a few more
-lines than this one. Keep them. The change is the same two imports and the same
-two `Layer.provide` additions.
+lines than this one. Keep them. You make the same change: add the two imports and
+the two `Layer.provide` lines.
 
-## What the environment lines do
+## What the environment variables do
 
 `layerFromConfig` reads standard OpenTelemetry variables once, when the layer is
 built. The four from the last chapter are enough:
 
 | Variable | What it does |
 | --- | --- |
-| `OTEL_SERVICE_NAME` | The name every span and log carries. It is the `service_name` you will filter on in Loki. |
+| `OTEL_SERVICE_NAME` | The name that every span and log record carries. It is the `service_name` you will filter on in Loki. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector's address. The exporter adds `/v1/traces` and `/v1/logs` itself. |
-| `OTEL_TRACES_EXPORTER` | Set to `otlp` to turn trace export on. |
-| `OTEL_LOGS_EXPORTER` | Set to `otlp` to turn log export on. |
+| `OTEL_TRACES_EXPORTER` | Set it to `otlp` to turn on trace export. |
+| `OTEL_LOGS_EXPORTER` | Set it to `otlp` to turn on log export. |
 
-There is no `OTEL_METRICS_EXPORTER`, on purpose. That one would export metrics the
-app defines with Effect's `Metric` module, and this app defines none. Its metrics
-come from the collector, which derives them from the spans.
+We leave out `OTEL_METRICS_EXPORTER` on purpose. It would export the metrics that
+an app defines with Effect's `Metric` module, and this app defines none. Its
+metrics come from the collector, which calculates them from the spans.
 
-Two failure behaviours are worth knowing before you rely on this.
+Before you rely on this layer, you should know how it behaves in two cases.
 
-With nothing set, `layerFromConfig` installs nothing. Comment out the four lines
-in `.env` and the API behaves exactly as it did before this chapter, with no
-errors and no network calls. That is why a test run needs no special setup: the
-telemetry layer is always present, and it only does anything when the variables
-say so.
+If no variables are set, `layerFromConfig` installs nothing. Comment out the four
+lines in `.env`, and the API behaves exactly as it did before this chapter, with
+no errors and no network calls. That is why tests need no special setup. The
+telemetry layer is always there, but it only does something when the variables
+tell it to.
 
-With a bad value, it fails when the process starts. Set
-`OTEL_EXPORTER_OTLP_ENDPOINT=not-a-url` and the API exits at once:
+If a value is wrong, the layer fails when the process starts. Set
+`OTEL_EXPORTER_OTLP_ENDPOINT=not-a-url`, and the API exits at once:
 
 ```
 ERROR (#2): ConfigError: SchemaError(Expected a valid URL string
   at ["OTEL_EXPORTER_OTLP_ENDPOINT"])
 ```
 
-A typo should be loud when you deploy it. What should not be loud is the stack
-being down. If the collector is unreachable, the exporter retries a few times
-and then drops the batch, and the API keeps answering. Telemetry is never
-allowed to take the service with it.
+You want to see a typo as soon as you deploy. A stack that is down is different:
+it should not break your app. If the exporter cannot reach the collector, it
+retries a few times and then drops the batch. The API keeps answering. A
+telemetry outage never takes your service down.
 
 ## Send some requests
 
-Restart the API so it picks up the layer, and leave it running. `--watch`
-restarts it on every file change, which the next chapters use.
+Restart the API so it uses the new layer, and leave it running. The `--watch`
+flag restarts the API every time a file changes. The next chapters rely on that.
 
 ```sh
 bun --watch src/main.ts
 ```
 
-In another terminal, make the four requests from the end of the last track, with
-one wrong password at the end so there is a failure to look at:
+In another terminal, send the four requests from the end of the last track. The
+last one uses a wrong password, so you have a failure to look at:
 
 ```sh
 curl -s -X POST 127.0.0.1:3000/register -H 'content-type: application/json' \
@@ -499,57 +502,61 @@ curl -s -X POST 127.0.0.1:3000/login -H 'content-type: application/json' \
   -d '{"email":"ada@example.com","password":"wrong"}'
 ```
 
-If you ran the track's own examples already, `register` answers
-`EmailAlreadyTaken`. That is fine, the user exists and the rest still works.
+If you already ran the examples from that track, `register` answers with
+`EmailAlreadyTaken`. That is fine. The user already exists, and the other
+requests still work.
 
 ## Find the trace
 
-Open Grafana at [http://127.0.0.1:3001](http://127.0.0.1:3001), choose
+Open Grafana at [http://127.0.0.1:3001](http://127.0.0.1:3001). Choose
 **Explore** in the left menu, and pick **Tempo** as the data source. Make sure
-the query type says **TraceQL**, TraceQL being Tempo's query language for traces.
-Paste this and press Shift and Enter:
+the query type is **TraceQL**, which is Tempo's query language for traces. Paste
+this query and press Shift and Enter:
 
 ```
 { resource.service.name = "effect-auth-api" }
 ```
 
-It selects every trace that has a span from your service. A table lists them,
-newest first.
+The query selects every trace that has a span from your service. A table lists
+them, newest first.
 
 ![Grafana Explore showing five traces from effect-auth-api: a failed login, a GET, a login, a register, and a sql.execute from startup](/images/observability-trace-list.webp)
 
-Reading from the top: the wrong-password login, `/me`, the good login, and
-`/register`. The last row is `sql.execute` on its own. That is the
-`CREATE TABLE IF NOT EXISTS` the repository runs when the API starts, and since
-no request was running, it is a trace of one span.
+From the top, the rows are: the login with the wrong password, `/me`, the
+successful login, and `/register`. The last row is a `sql.execute` span on its
+own. It is the `CREATE TABLE IF NOT EXISTS` statement that the repository runs
+when the API starts. No request was running then, so this trace has only one
+span.
 
-All three `POST` rows are called `http.server POST`. That is the span the
-server opens for every request, and its name carries only the method. The path is
-stored on it as an attribute, and the header of the trace view shows it. Click
-the trace ID of a login, the one whose header ends in `/login` with a 200.
+All three `POST` rows are called `http.server POST`. That is the span the server
+opens for every request, and its name includes only the method. The path is
+stored on the span as an attribute, and the header of the trace view shows it.
+Find the login whose header ends in `/login` with a 200, and click its trace ID.
 
 ![Grafana trace view of POST /login: three spans, http.server POST of 61ms, a login span of 60ms, and a sql.execute of 70 microseconds](/images/observability-first-trace.webp)
 
-This is a waterfall, and the interesting part is what it leaves out. The
-request took 61 milliseconds. The `login` span covers 60 of them. Its only
-child is `sql.execute`, which took 70 microseconds. About 60 milliseconds sit
-inside `login` with nothing under them.
+This view is a waterfall, and the most useful thing here is what is missing. The
+request took 61 milliseconds, and the `login` span covers 60 of them. Its only
+child is `sql.execute`, which took 70 microseconds. So about 60 milliseconds
+inside `login` have no child span to explain them.
 
-That time is the password check and the token signing, and neither has a span.
-The tracer cannot show work nobody named. `Effect.fn` with a name makes a span,
-and the hasher and the token service use plain functions, so they never appear.
-The repository's `findByEmail` is missing too, and so is a way to tell which
-user this was.
+That time goes to checking the password and signing the token, and neither one
+has a span. The tracer cannot show work that nobody named. `Effect.fn` with a
+name makes a span. The password hasher and the token service use plain
+functions, so they never appear. The repository's `findByEmail` is missing too.
+And nothing in the trace tells you which user this was.
 
 ## What people get wrong
 
-Setting the endpoint and stopping there. Without `OTEL_TRACES_EXPORTER=otlp` the
-exporter stays off, the API starts normally, and Tempo stays empty. Nothing
-errors, because "no exporter" is a valid configuration. When no traces turn up,
-check the two `*_EXPORTER` lines before the collector.
+A common mistake is to set the endpoint and nothing else. Without
+`OTEL_TRACES_EXPORTER=otlp`, the trace exporter stays off. The API starts as
+usual, and Tempo stays empty. You get no error, because having no exporter is a
+valid configuration. If no traces appear, check the two `*_EXPORTER` lines
+before you check the collector.
 
 ## Next
 
-The trace is real and half empty. [Filling the trace](/learn/observability/05-filling-the-trace)
-names the steps that are missing, renames the ones that are inconsistent, and
-puts the user id on the span, without writing down the email.
+You have a real trace, but half of it is missing.
+[Filling the trace](/learn/observability/05-filling-the-trace) adds the missing
+spans, makes the span names consistent, and adds the user id to the span without
+recording the email.
