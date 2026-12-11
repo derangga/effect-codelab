@@ -2,21 +2,22 @@
 title: The user table
 order: 3
 slug: 03-the-user-table
-summary: One declaration that is the table, the insert and the response at once, and a repository over sqlite that cannot hand a password hash to a caller.
+summary: One declaration gives you the table, the insert and the response, plus a repository over sqlite that cannot hand a password hash to a caller.
 ---
 
-A user has to be stored somewhere, and the obvious place to put the SQL is the
-handler that needs it. That works until the second handler needs the same
-query, and it never survives changing the database.
+You have to store a user somewhere, and the obvious place for the SQL is the
+handler that needs it. That works until a second handler needs the same query.
+It also never survives a change of database.
 
-So the SQL goes behind a **repository**: an object with a few named methods
-like `insert` and `findById`, which the rest of the code calls without knowing
-there is a database at all. That is the
-[services](/learn/basic-effect/06-services) argument applied to storage.
+So the SQL goes behind a repository: an object with a few named methods, such
+as `insert` and `findById`. The rest of the code calls them without knowing
+that there is a database at all. This is the argument for
+[services](/learn/basic-effect/06-services), applied to storage. A service is
+an object that your code asks for by name instead of building it itself.
 
 ## Talking to sqlite
 
-Sqlite is a single file, so connecting is naming it.
+Sqlite keeps a database in a single file, so to connect you only name the file.
 
 ```ts twoslash
 // src/main.ts
@@ -26,27 +27,29 @@ const SqlLive = SqliteClient.layer({ filename: 'auth.db' })
 //    ^?
 ```
 
-That is a **layer**, which is Effect's word for a recipe that builds something
-the rest of the program can ask for. Look at the two `never`s in the type: this
-one cannot fail and needs nothing else to build. Sqlite really is that simple
-to start.
+That is a layer, which is Effect's word for a recipe that builds something the
+rest of the program can ask for. Look at the two `never`s in the type. They say
+that this layer cannot fail, and that it needs nothing else to be built. Sqlite
+really is that simple to start.
 
-It goes in `main.ts` rather than `repo.ts` because it is a choice about this
-deployment, not about users. The repository asks for a database and does not
-care which file it is, which is what lets a test hand it a different one.
-Nothing holds it yet. The last section of this chapter hands it over.
+The layer goes in `main.ts` rather than `repo.ts` because which database to use
+is a choice about this deployment, not about users. The repository asks for a
+database and does not care which file it is. That is why a test can give it a
+different one. Nothing uses `SqlLive` yet. The last section of this chapter
+passes it to the repository.
 
 ## One row, three shapes
 
-A user row has five columns, and three different shapes of it exist.
+A user row has five columns, and you need it in three different shapes:
 
-What the table holds, including the password hash. What you supply when
-inserting, which is the same thing minus the id and the timestamp, because
-those get generated. And what a response is allowed to contain, which is the
-row with the password hash removed.
+- what the table holds, including the password hash.
+- what you supply when you insert a row. This is the same thing without the id
+  and the timestamp, because those are generated.
+- what a response is allowed to contain. This is the row without the password
+  hash.
 
-Writing each one out is no hardship, and stating a shape explicitly instead of
-inferring it is a good habit. Here are two of the three:
+Writing each one out is not hard, and it is a good habit to state a shape
+explicitly instead of inferring it. Here are two of the three:
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -67,19 +70,19 @@ const PublicUser = Schema.Struct({
 })
 ```
 
-The cost is not writing them. It is that nothing connects them. Adding a
-`phone` column is one decision that has to be made twice, in two files, and
-both ways of getting the second one wrong are quiet. Leave it out of the
-response and the field simply never appears. Copy the row a little too
-faithfully and a password hash does. No test fails, and neither does the
-build.
+The cost is not the typing. The cost is that nothing connects the two shapes.
+If you add a `phone` column, that is one decision, but you have to write it
+twice, in two files. You can get the second edit wrong in two ways, and neither
+one gives you an error. If you leave `phone` out of the response, the field
+never appears. If you copy the row too faithfully, the password hash appears.
+No test fails, and the build does not fail either.
 
 ## One declaration, every shape
 
-`Model.Class` declares the fields once and derives the rest. The id gets a
-brand of its own first, in the same shape as the `Email` from
-[email and password](/learn/http-auth-api/02-email-and-password), so that a
-user id and any other string stop being interchangeable.
+`Model.Class` declares the fields once and derives the other shapes from them.
+First, the id gets a brand of its own, built the same way as `Email` in [Email
+and password](/learn/http-auth-api/02-email-and-password). Then a user id and
+any other string are no longer interchangeable.
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -105,25 +108,27 @@ export class User extends Model.Class<User>('User')({
 }) {}
 ```
 
-The `Model` import goes at the top of `domain.ts` with the other one, and the
-rest goes below `Email`. `UserId` has no check on it, unlike `Email`. There is no shape to test for,
-because nothing hand writes one: the next section generates every id there will
-ever be.
+The `Model` import goes at the top of `domain.ts` with the other import, and
+the rest goes below `Email`. Unlike `Email`, `UserId` has no check on it. There
+is no format to test, because nobody writes an id by hand. The code generates
+every id there will ever be.
 
-Three of those field wrappers are doing the work.
+Three of those field wrappers do the main work:
 
-`Model.Sensitive` means the field belongs to the database and never to JSON.
-`Model.UuidV7Insert` generates an id when you insert, and version 7 uuids sort
-by the time they were made, so rows come back in creation order for free.
-`Model.DateTimeInsert` stamps the row when it is written.
+- `Model.Sensitive` means the field belongs to the database and never appears
+  in JSON.
+- `Model.UuidV7Insert` generates an id when you insert. Version 7 uuids sort by
+  the time they were made, so rows come back in creation order with no extra
+  work.
+- `Model.DateTimeInsert` records the time when the row is written.
 
-This is where the brand from the last chapter earns itself. `Model.UuidV7Insert`
-does not merely prefer a branded schema, it requires one. Hand it a plain
-`Schema.String` and it will not compile.
+This is why the brand matters. `Model.UuidV7Insert` does not just prefer a
+branded schema, it requires one. If you give it a plain `Schema.String`, the
+code does not compile.
 
-## The shapes it derived
+## The derived schemas
 
-`User` is now four schemas wearing one name.
+`User` is now four schemas under one name.
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -144,18 +149,18 @@ type UserJson = typeof User.json.Type
 //   ^?
 ```
 
-There is no `passwordHash` in it. Not because a handler leaves it out, but
-because the type does not have one.
-[Me and the public user](/learn/http-auth-api/07-me-and-the-public-user) wires
-exactly this as the response for `/me`, and the compiler enforces the thing you
-would otherwise be trusting yourself to remember.
+There is no `passwordHash` in this type. That is not because a handler leaves
+it out. The type does not have that field at all. [Me and the public
+user](/learn/http-auth-api/07-me-and-the-public-user) uses exactly this schema
+as the response for `/me`. The compiler then enforces the rule that you would
+otherwise have to remember yourself.
 
-That retires something. The `PublicUser` you wrote in `domain.ts` in
-[the API as a value](/learn/http-auth-api/01-the-api-as-a-value) was the first
-sketch of this shape, and `User.json` is the same idea derived rather than
-typed. Delete `PublicUser` from `domain.ts`, and change `api.ts` to use
-`User.json` where `PublicUser` was. The two endpoints that named it are
-`register` and `me`, and the file now reads:
+That means you can remove something. The `PublicUser` that you wrote in
+`domain.ts` in [The API as a value](/learn/http-auth-api/01-the-api-as-a-value)
+was a first sketch of this shape. `User.json` is the same idea, but derived
+instead of typed by hand. Delete `PublicUser` from `domain.ts`, and change
+`api.ts` to use `User.json` where it used `PublicUser`. The two endpoints that
+use it are `register` and `me`. The file now looks like this:
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -235,13 +240,13 @@ export const authGroup = HttpApiGroup.make('auth').add(register, login, me)
 export const AuthApi = HttpApi.make('AuthApi').add(authGroup)
 ```
 
-That is the last hand written copy of a user gone.
+Now no hand written copy of a user is left.
 
 ## The table that matches
 
-Both generated fields encode to text, so both columns are text. A uuid is a
-string like `01a09ec8-ebe4-778e-916a-e09205d04a03`, and a timestamp is a string
-like `2026-09-14T07:19:22.855Z`.
+Both generated fields are encoded as text, so both columns are text. A uuid is
+a string like `01a09ec8-ebe4-778e-916a-e09205d04a03`, and a timestamp is a
+string like `2026-09-14T07:19:22.855Z`.
 
 ```sql
 -- run from src/repo.ts when the layer starts
@@ -254,19 +259,21 @@ CREATE TABLE IF NOT EXISTS users (
 )
 ```
 
-Column names are the field names exactly, so they are camel case here. That
-`UNIQUE` on email is what makes a duplicate signup fail in the database rather
-than in a check that two simultaneous requests can both pass.
+The column names are exactly the field names, so they are in camel case here.
+The `UNIQUE` on email makes the database itself reject a duplicate signup. A
+check in your code is not enough, because two requests that arrive at the same
+time can both pass it.
 
-Running that statement when the layer starts is the whole migration story for
-this track, and it has a ceiling worth naming out loud: it can create a table,
-never change one. The first time a column has to move, you want
-`SqliteMigrator` and a folder of numbered files instead.
+In this track, running that statement when the layer starts is the only
+migration step, meaning the only step that sets up or changes the structure of
+the database. It has a clear limit: it can create a table, but it can never
+change one. The first time you need to change a column, use `SqliteMigrator`
+and a folder of numbered files instead.
 
 ## The repository
 
-Most of the methods are the same four every table needs, so they are generated
-from the model.
+Most of the methods are the same four that every table needs, so they are
+generated from the model.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -324,13 +331,14 @@ const repository = Effect.gen(function* () {
 })
 ```
 
-That gives `insert`, `update`, `findById` and `delete`.
+That gives you `insert`, `update`, `findById` and `delete`.
 
-What it cannot give is the query this service actually needs. Logging in means
-finding somebody by email, and no generator can guess that, so it gets written.
+It cannot give you the query that this API actually needs. To log somebody in,
+you have to find them by email. No generator can guess that, so you write it
+yourself.
 
-The finished file puts all three things together: the table, the generated
-methods, and the one query written by hand.
+The finished file puts three things together: the table, the generated methods,
+and the one query written by hand.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -411,19 +419,20 @@ export class UserRepo extends Context.Service<UserRepo>()('UserRepo', {
 ```
 
 `UserRepo.layer` is what the rest of the application asks for, and it is the
-only thing this file exports. Nothing outside it knows there is SQL in here.
+only thing this file exports. Nothing outside the file knows that there is SQL
+in it.
 
 `findOneOption` returns an `Option`, which is either `Some` with a user or
-`None` with nothing. That matters when
-[signing the token](/learn/http-auth-api/05-signing-the-token): an unknown
-email is a normal outcome of logging in, not an error. Its sibling `findOne`
-treats a missing row as a failure instead, and so does the generated
+`None` with nothing. That matters in [Signing the
+token](/learn/http-auth-api/05-signing-the-token), because an unknown email is
+a normal result of a login attempt, not an error. The related function
+`findOne` treats a missing row as a failure instead, and so does the generated
 `findById`.
 
-## Wiring it up
+## Connecting it to the server
 
 `SqlLive` and `UserRepo.layer` are both recipes, and so far nothing has asked
-for either. `main.ts` is where that happens.
+for either one. You connect them in `main.ts`.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -560,23 +569,23 @@ const ApiLive = HttpApiBuilder.layer(AuthApi).pipe(
 )
 ```
 
-`SqlLive` goes to `UserRepo.layer` rather than to the application, because the
-repository is the only thing that wants a database. `provideRequest` is the
-version of `Layer.provide` that reaches a handler. What a handler asks for is
-tracked as its own kind of requirement, and a plain `Layer.provide` does not
-satisfy it: swap the two and the compiler keeps asking for `UserRepo` once a
-handler uses it. The layer is still built once, when the server starts. No
-handler asks for `UserRepo` yet, so no response changes.
+`SqlLive` goes to `UserRepo.layer` rather than to the application, because only
+the repository needs a database. `provideRequest` is the version of
+`Layer.provide` that reaches a handler. Effect tracks what a handler asks for
+as a separate kind of requirement, and a plain `Layer.provide` does not satisfy
+it. If you use `Layer.provide` here instead, the compiler keeps asking for
+`UserRepo` once a handler uses it. The layer is still built only once, when the
+server starts. No handler asks for `UserRepo` yet, so no response changes.
 
-Something on disk does. If the `--watch` from
-[email and password](/learn/http-auth-api/02-email-and-password) is still
-running, saving `main.ts` restarted it. If not, start it:
+But something on disk does change. If the `--watch` command from [Email and
+password](/learn/http-auth-api/02-email-and-password) is still running, saving
+`main.ts` restarted the server. If not, start it:
 
 ```sh
 bun run --watch src/main.ts
 ```
 
-The server holds that terminal, so look at the database from a second one:
+The server keeps that terminal busy, so look at the database from a second one:
 
 ```sh
 sqlite3 auth.db '.schema users'
@@ -590,35 +599,35 @@ CREATE TABLE users (
     );
 ```
 
-The file and the table both appeared at startup, because building `UserRepo`
-is what runs that `CREATE TABLE`.
+The file and the table both appeared at startup, because building `UserRepo` is
+what runs that `CREATE TABLE` statement.
 
 ## What people get wrong
 
-Calling `insert` with the fields you have.
+A common mistake is to call `insert` with only the fields you have.
 
 ```ts
 yield* repo.insert({ name, email, passwordHash })
 ```
 
-That does not compile, and the error is confusing because it asks for `id` and
-`createdAt`, the two things the model was supposed to generate. It generates
-them in a constructor, not in the insert.
+That does not compile. The error is confusing, because it asks for `id` and
+`createdAt`, the two fields that the model was supposed to generate. The model
+generates them in a constructor, not in `insert`.
 
 ```ts
 const row = yield* User.insert.makeEffect({ name, email, passwordHash })
 yield* repo.insert(row)
 ```
 
-Two steps, always. `makeEffect` is an Effect rather than a plain function
-because generating that id and reading that clock are things a test may want to
-control, and this is what makes a repository test able to produce the same row
-twice.
+It always takes two steps. `makeEffect` gives you an effect rather than a plain
+value, because a test may want to control how the id is generated and what time
+the clock shows. That is how a repository test can produce the same row twice.
 
 ## Next
 
-There is a table, and a way in and out of it. What goes in the `passwordHash`
-column is still an open question, and the answer is emphatically not the
-password. [Hashing the password](/learn/http-auth-api/04-hashing-the-password)
-settles it, writes the register handler, and gives the empty 400 from chapter
-two its body back.
+You now have a table, and a way to write to it and read from it. We have not
+yet said what goes in the `passwordHash` column, and the answer is definitely
+not the password. [Hashing the
+password](/learn/http-auth-api/04-hashing-the-password) answers that question,
+writes the register handler, and gives the empty 400 response from [Email and
+password](/learn/http-auth-api/02-email-and-password) its body back.

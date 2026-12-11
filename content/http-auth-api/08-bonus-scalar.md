@@ -2,25 +2,25 @@
 title: 'Bonus: API docs with Scalar'
 order: 8
 slug: 08-bonus-scalar
-summary: Turn the API value you declared at the start into a page you can register, log in and call /me from, without writing a line of documentation.
+summary: Turn the API value from the start of the track into a page where you can register, log in and call /me, without writing any documentation.
 ---
 
 [The API as a value](/learn/http-auth-api/01-the-api-as-a-value) described the
-whole service as a value, and so far only the server has read it. The compiler
-used it to check the handlers. Nothing else has touched it.
+whole service as a value. So far, only the server code has used it: the compiler
+checked your handlers against it. Nothing else has used it.
 
 That value knows every path, every method, every field of every payload, every
-success shape and every failure with its status. That is most of a
-documentation page already, and none of it needs writing twice.
+success shape, and every failure with its status. That is already most of a
+documentation page, and you do not have to write any of it twice.
 
-## The format in the middle
+## OpenAPI describes the API as JSON
 
-The bridge is **OpenAPI**, a standard way of describing an HTTP API as a JSON
-document. It is what documentation pages, client generators and testing tools
-all read. Effect generates it from the API value, so it is never out of date
-with the server: both come from the same declaration.
+The step in between is OpenAPI, a standard way to describe an HTTP API as a JSON
+document. Documentation pages, client generators and testing tools all read it.
+Effect generates it from the API value. The document and the server come from
+the same declaration, so the document is never out of date.
 
-Ask for it by naming a path when the API is built.
+To get it, give a path when you build the API.
 
 ```ts
 // src/main.ts, one new option on the ApiLive from the last chapter
@@ -29,12 +29,13 @@ const ApiLive = HttpApiBuilder.layer(AuthApi, {
 }).pipe(/* the same provides as before, unchanged */)
 ```
 
-Visit that path and there is the whole service as JSON. Useful to a machine,
-unpleasant to a person.
+Open that path and you see the whole service as JSON. A program can use it
+easily, but it is hard for a person to read.
 
-## The page
+## Show it as a page with Scalar
 
-**Scalar** renders that JSON as something readable, and it is one more layer.
+Scalar is a tool that turns that JSON into a readable page. You add it with one
+more layer.
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -53,7 +54,7 @@ const DocsLive = HttpApiScalar.layer(AuthApi, { path: '/docs' })
 //    ^?
 ```
 
-It goes next to the API layer in the line that serves them:
+Add it next to the API layer, in the code that serves them:
 
 ```ts twoslash
 import { Layer, Schema } from 'effect'
@@ -89,19 +90,20 @@ const ServerLive = HttpRouter.serve(Layer.mergeAll(ApiLive, DocsLive)).pipe(
 )
 ```
 
-Restart, open `http://127.0.0.1:3000/docs`, and the page is there.
-`HttpApiSwagger.layer` takes the same arguments and renders the same document
-with a different look, if you prefer that one.
+Restart the server, open `http://127.0.0.1:3000/docs`, and you see the page. If
+you prefer a different look, use `HttpApiSwagger.layer` with the same
+arguments. It shows the same document in a different style.
 
-## Saying what things are for
+## Explain what things are for
 
-Generated documentation with no prose in it is a list of shapes. The reader can
-see that `/register` takes an email and a password. What they cannot see is
-that the password rules exist, or that a second signup with the same address is
-a 409 rather than an overwrite.
+Generated documentation with no written explanations is only a list of data
+shapes. The reader can see that `/register` takes an email and a password. They
+cannot see that there are password rules. They also cannot see that a second
+signup with the same email returns a 409 and does not overwrite the account.
 
-Annotations put that in, next to the thing they describe. Three of them go on
-the end of the `AuthApi` chain you already have.
+Annotations add those explanations, next to the things they describe. An
+annotation is extra information that you attach to part of the API. Add three of
+them to the end of the `AuthApi` chain you already have.
 
 ```ts twoslash
 // @filename: src/errors.ts
@@ -154,73 +156,80 @@ export const AuthApi = HttpApi.make('AuthApi')
   )
 ```
 
-Endpoints and groups take the same `annotate` method, so a sentence explaining
-the 409 lives on the endpoint that returns it. This is the cheapest
-documentation you will ever write, because it sits in the file people are
-already editing when they change the behaviour.
+Endpoints and groups have the same `annotate` method. So you can put a sentence
+that explains the 409 on the endpoint that returns it. This is the cheapest
+documentation you will ever write, because it sits in the file that people
+already edit when they change the behaviour.
 
-## The button that makes it worth it
+## Send a token from the page
 
-`/me` needs a token, and a documentation page that cannot send one is a
-brochure.
+`/me` needs a token. If a documentation page cannot send one, you can read about
+`/me` but you cannot try it.
 
-It can. The middleware declared
-`security: { bearer: HttpApiSecurity.bearer }`, and that declaration was never
-only for the server. It is part of the API value, so it reaches the OpenAPI
-document, so Scalar knows this endpoint takes a bearer token and renders an
-Authorize button for it.
+This page can send one. The middleware declares
+`security: { bearer: HttpApiSecurity.bearer }`, and that declaration is not only
+for the server. It is part of the API value, so it appears in the OpenAPI
+document. Scalar then knows that this endpoint takes a bearer token, and shows
+an Authorize button for it.
 
-Nothing extra is needed to switch that on. Declaring the middleware did it.
+You do not need to turn anything on. Declaring the middleware was enough.
 
-The whole service is now usable from one page:
+Now you can use the whole service from one page:
 
 1. Open `/docs`.
-2. Find `POST /register`, send a name, an email and a password. A 201 comes
-   back with your new user, and no password hash in it.
-3. Try it again with a password like `abc` and read the 400. All three rules
-   come back at once, which is the validation from
-   [email and password](/learn/http-auth-api/02-email-and-password) and the fix
-   from [hashing the password](/learn/http-auth-api/04-hashing-the-password)
-   arriving together.
-4. Send `POST /login` with the same details and copy the token out of the
+2. Find `POST /register` and send a name, an email and a password. You get a 201
+   with your new user, and no password hash in it.
+3. Try again with a password like `abc` and read the 400. All three password
+   rules come back at once. This is the validation from
+   [Email and password](/learn/http-auth-api/02-email-and-password) working
+   together with the fix from
+   [Hashing the password](/learn/http-auth-api/04-hashing-the-password).
+4. Send `POST /login` with the same details and copy the token from the
    response.
-5. Click Authorize, paste the token.
-6. Send `GET /me`. Your user comes back.
-7. Click Authorize again, clear the token, and send `GET /me` once more. 401.
+5. Click Authorize and paste the token.
+6. Send `GET /me`. You get your user back.
+7. Click Authorize again, clear the token, and send `GET /me` once more. You get
+   a 401.
 
-Seven steps, no `curl`, and every one of them is exercising the real server.
+That is seven steps without `curl`, and every step uses the real server.
 
 ## What people get wrong
 
-Adding the docs layer, seeing a page appear, and stopping. An unannotated page
-lists endpoints in the vocabulary of whoever named the schemas, which is fine
-for the person who named them and no use to anyone else. The annotations are
-the chapter, not the layer.
+The first mistake is to add the docs layer, see a page appear, and stop. A page
+without annotations lists endpoints using the names that someone gave the
+schemas. That is fine for the person who chose the names, but it does not help
+anyone else. The main point of this chapter is the annotations, not the layer.
 
-The other one is treating the generated document as something to save and hand
-around. It is derived. Committing a copy creates a second version that starts
-drifting the moment somebody changes an endpoint, which is exactly the problem
-generating it was meant to remove.
+The second mistake is to save the generated document and share the copy. The
+document is generated from your code. If you commit a copy, you create a second
+version that goes out of date as soon as someone changes an endpoint. That is
+exactly the problem that generating it should solve.
 
-## Where this leaves you
+## What you have now
 
-The service is about three hundred and fifty lines. It validates input and
-explains what it rejected, stores no password anywhere, hands out a token
-nobody can forge, refuses a request without one, and cannot return a password
-hash even by mistake. Each of those is a property of a type or a declaration rather than a
-rule somebody has to keep following.
+The service is about 350 lines of code. It:
 
-Three things are worth doing next.
+- validates input and explains what it rejected
+- never stores a password
+- gives out a token that nobody can forge
+- refuses a request without a token
+- cannot return a password hash, even by mistake
 
-The [Fullstack Monorepo](/learn/fullstack-monorepo) track takes the same API
-value and derives a typed client from it, so a frontend calls `login` without
-anyone writing a URL or a fetch.
+Each of these comes from a type or a declaration, not from a rule that someone
+has to remember to follow.
 
-Testing is the gap this track left. `HttpApiTest` runs the real handlers with
-no socket and no port, and swapping the repository layer decides what the
-database is. [Effect-native testing](/learn/basic-effect/09-testing) covers the
+Here are three things to do next.
+
+First, the [Fullstack Monorepo](/learn/fullstack-monorepo) track takes the same
+API value and generates a typed client from it, so a frontend calls `login` and
+nobody writes a URL or a `fetch` call.
+
+Second, add tests, which this track did not cover. `HttpApiTest` runs the real
+handlers without opening a network connection or a port. You choose the database
+by swapping the repository layer.
+[Effect-native testing and review](/learn/basic-effect/09-testing) shows the
 approach on a smaller service.
 
-And the [anti-patterns](/learn/anti-patterns) track collects the habits that
-quietly undo all of this, which is a faster read once you have built something
-that does it right.
+Third, read the [Anti-patterns](/learn/anti-patterns) track. It collects the
+habits that quietly undo all of this. It is a faster read after you have built
+something that does it right.

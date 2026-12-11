@@ -2,28 +2,28 @@
 title: Email and password
 order: 2
 slug: 02-email-and-password
-summary: Three password rules as three separate checks with three messages, reported all at once, and the surprise waiting when you wire them to an endpoint.
+summary: Write three password rules as three separate checks with their own messages, report them all at once, and find a surprise when you connect them to an endpoint.
 ---
 
-The rules are ordinary. A password must be at least six characters, contain an
-uppercase letter, and contain a number. Here is how that usually gets written.
+The rules are ordinary. A password must have at least six characters, an
+uppercase letter, and a number. People usually write it like this.
 
 ```js
 const ok = /^(?=.*[A-Z])(?=.*[0-9]).{6,}$/.test(password)
 if (!ok) throw new Error('Password is not strong enough')
 ```
 
-It works, and it is miserable to be on the other end of. Somebody types
-`banana`, gets that sentence, adds a capital B, gets the same sentence, adds a
-number, and finally gets in. Three round trips, and at no point did the service
-say which rule was broken. The regex knows. It just has no way to tell anyone.
+It works, but it is frustrating for the person who signs up. They type `banana`
+and get that sentence. They add a capital B and get the same sentence. They add
+a number, and finally they get in. That is three tries, and the service never
+said which rule they broke. The regex knows, but it has no way to tell anyone.
 
-This chapter fixes that, and then discovers something worse.
+This chapter fixes that, and then finds a bigger problem.
 
 ## A check is a condition with a message
 
-Start with one rule. A **check** is a condition attached to a schema, and the
-schema will not accept a value that fails it.
+Start with one rule. A check is a condition that you attach to a schema. The
+schema rejects any value that fails it.
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -33,16 +33,16 @@ const Password = Schema.String.pipe(
 )
 ```
 
-`Schema.String` is the base. `Schema.check` narrows it. The second argument to
-`isMinLength` is where the message lives, and that message travels with the
-rule rather than being written at the place the rule is tested.
+`Schema.String` is the starting schema. `Schema.check` makes it stricter. The
+second argument to `isMinLength` holds the message. The message stays with the
+rule. You do not write it at the place where you test the rule.
 
-That last part is why this beats the regex. The condition and the explanation
-are one thing, so they cannot drift apart.
+That is why this is better than the regex. The condition and its explanation are
+one thing, so they cannot get out of step.
 
 ## Three rules, three messages
 
-`Schema.check` takes as many checks as you give it.
+`Schema.check` accepts as many checks as you give it.
 
 ```ts twoslash
 // src/domain.ts
@@ -57,14 +57,16 @@ export const Password = Schema.String.pipe(
 )
 ```
 
-Three rules, three sentences, each one able to name itself. Now to get them
-out.
+Now you have three rules, and each one has its own sentence. The next step is to
+get those sentences out.
 
-## Reading the failure
+## Read the failure
 
-Checking a value is an Effect, because it can fail.
-`Schema.decodeUnknownEffect` turns a schema into a function that takes anything
-and either gives you a validated value or fails.
+Checking a value can fail, so it is an Effect. An Effect is a value that
+describes a step to run, and that step can succeed or fail. Checking unknown
+input against a schema is called decoding. `Schema.decodeUnknownEffect` turns a
+schema into a function that takes any value. It either gives you a valid value
+or fails.
 
 ```ts twoslash
 import { Effect, Schema, SchemaIssue } from 'effect'
@@ -87,19 +89,19 @@ const program = decode('banana').pipe(
 )
 ```
 
-Run that and one line comes out:
+Run that and you get one line:
 
 ```
 Password must contain an uppercase letter
 ```
 
-One. Not three. The password is also missing a digit, and nothing said so,
-which puts us back where the regex left us.
+Only one message, not three. The password is also missing a number, and nothing
+told you. That is the same problem the regex had.
 
-## Asking for all of them
+## Ask for all the failures
 
-Decoding stops at the first failure because that is the default. Ask for the
-other behaviour and you get it.
+By default, decoding stops at the first failure. You can ask it to collect all
+of them.
 
 ```ts twoslash
 import { Effect, Schema, SchemaIssue } from 'effect'
@@ -122,7 +124,7 @@ const program = decodeAll('abc').pipe(
 )
 ```
 
-Now all three arrive together:
+Now all three messages arrive together:
 
 ```
 [ "Password must be at least 6 characters",
@@ -130,18 +132,19 @@ Now all three arrive together:
   "Password must contain a digit" ]
 ```
 
-One round trip instead of three. That is the whole argument for three checks
-over one regex, and `{ errors: 'all' }` is the line that unlocks it.
+The caller needs one try instead of three. That is the whole reason to use three
+checks instead of one regex, and `{ errors: 'all' }` is the option that makes
+it work.
 
-Two details will bite you here. The failure is a `SchemaError`, and the
-formatter wants the `issue` inside it, not the error itself. And each issue's
-`path` is an array of keys rather than a string, so `['password']` and not
-`'password'`, which matters as soon as you are validating a whole object rather
-than one field.
+Watch out for two details here. First, the failure is a `SchemaError`, and the
+formatter wants the `issue` inside it, not the error itself. Second, the `path`
+of each issue is an array of keys, not a string. You get `['password']`, not
+`'password'`. This matters as soon as you validate a whole object instead of one
+field.
 
-## Email, and what a brand is
+## Add a brand to email
 
-Email gets a check too, plus one extra thing.
+Email gets a check too, plus one more thing.
 
 ```ts twoslash
 // src/domain.ts
@@ -158,22 +161,25 @@ export type Email = typeof Email.Type
 //          ^?
 ```
 
-A **brand** is a marker that makes a type distinct from the type it is built
-on. `Email` is still a string at runtime, but TypeScript will no longer accept
-any old string where an `Email` is wanted. A function taking `(email: Email,
-name: string)` cannot be called with its arguments the wrong way round, which
-is a mistake that otherwise typechecks perfectly and ruins somebody's evening.
+A brand is a label on a type that makes it different from the type it is built
+on. `Email` is still a string while the program runs. But TypeScript no longer
+accepts just any string where it expects an `Email`. Take a function with the
+parameters `(email: Email, name: string)`. You cannot pass its arguments in the
+wrong order. Without the brand, that mistake passes the typecheck and causes
+real trouble later.
 
-The next chapter needs this brand for a different reason, so it is worth adding
-now.
+[The user table](/learn/http-auth-api/03-the-user-table) needs this brand for a
+different reason, so add it now.
 
-## Now wire it up
+## Connect the checks to a server
 
-Three things have to happen before a request can reach any of these checks. The
-payload has to use them, somebody has to answer the endpoint, and a server has
-to be listening.
+Three things must happen before a request can reach these checks:
 
-The payload is one word per field, in `src/domain.ts`:
+1. The payload has to use them.
+2. A handler has to answer the endpoint.
+3. A server has to be listening.
+
+In `src/domain.ts`, each field in the payload takes one word:
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -206,13 +212,13 @@ export const LoginPayload = Schema.Struct({
 })
 ```
 
-`LoginPayload` keeps a plain string on purpose. Logging in is checking a
-password, not choosing one, and an account made before the rules tightened
-still has to be able to get in.
+`LoginPayload` keeps a plain string for the password on purpose. Login checks a
+password. It does not choose one. An account created before the rules became
+stricter must still be able to log in.
 
-Next, `src/handlers.ts`, which is a new file. A group will not build while any
-endpoint in it is unanswered, and none of the three can be answered yet, so all
-three say so out loud.
+Next, create a new file, `src/handlers.ts`. A group does not build until every
+endpoint in it has a handler. You cannot write any of the three yet, so each
+handler just says that it is not written.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -289,14 +295,14 @@ export const AuthHandlers = HttpApiBuilder.group(AuthApi, 'auth', (handlers) =>
 )
 ```
 
-`Effect.die` crashes on purpose. These three lines get replaced one at a time,
+`Effect.die` crashes on purpose. You replace these three lines one at a time,
 starting in
-[hashing the password](/learn/http-auth-api/04-hashing-the-password), which is
-also where `HttpApiBuilder.group` gets explained. They are here so that there
-is something to run.
+[Hashing the password](/learn/http-auth-api/04-hashing-the-password). That
+chapter also explains `HttpApiBuilder.group`. For now, the lines are there so
+that you have something to run.
 
-Last, the server. `src/main.ts` still holds the `1 + 1` from the setup steps.
-Replace the whole file:
+The last step is the server. `src/main.ts` still holds the `1 + 1` code from the
+setup steps. Replace the whole file:
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -388,44 +394,46 @@ const ServerLive = HttpRouter.serve(ApiLive).pipe(
 BunRuntime.runMain(Layer.launch(ServerLive))
 ```
 
-Every value in that file is a **layer**, which is Effect's word for a recipe
-that builds one piece of the running program. Two of them for now:
-`HttpApiBuilder.layer` puts the handlers behind the API declaration, and
+Every value in that file is a layer, which is Effect's word for a recipe that
+builds one piece of the running program. There are two to notice for now.
+`HttpApiBuilder.layer` connects the handlers to the API declaration, and
 `BunHttpServer.layer` is the server they run on.
-[Me and the public user](/learn/http-auth-api/07-me-and-the-public-user) reads
-the finished version of this file line by line, and explains why the hostname
-is spelled out rather than left to Bun.
+[Me and the public user](/learn/http-auth-api/07-me-and-the-public-user) goes
+through the finished version of this file line by line. It also explains why the
+code sets the hostname and does not leave it to Bun.
 
-Start it:
+Start the server:
 
 ```sh
 bun run --watch src/main.ts
 ```
 
+You should see this:
 ```
 INFO (#2): Listening on http://127.0.0.1:3000
 ```
 
-`--watch` restarts on save, and leaving it running is how the rest of the track
-assumes you are working.
+`--watch` restarts the server when you save a file. The rest of the track
+assumes you leave it running.
 
-If something already holds port 3000, you get this instead and the process
+If another program already uses port 3000, you get this instead, and the process
 stops:
 
 ```
 ERROR (#2): Error: Failed to start server. Is port 3000 in use?
 ```
 
-Stopping is right. A server that cannot listen has nothing useful to do, so a
-refused port arrives as a **defect**, the same category as the `Effect.die` in
-the stubs: a failure nothing is meant to catch.
-[Typed errors](/learn/basic-effect/03-typed-errors) draws that line. Stop
-whatever holds the port, or change the number in `main.ts`. The usual culprit
-is a `--watch` left running in another tab.
+It is right to stop. A server that cannot listen has nothing useful to do. So a
+port that is already taken causes a defect, a failure that your code is not
+meant to catch. The `Effect.die` in your placeholder handlers causes a defect
+too. [Typed errors and recovery](/learn/basic-effect/03-typed-errors) explains
+the difference between defects and other errors. To fix it, stop the program
+that uses the port, or change the number in `main.ts`. The usual cause is a
+`--watch` command still running in another tab.
 
 ## What the caller gets
 
-Send it something bad.
+Send the server a bad request.
 
 ```sh
 curl -i -X POST 127.0.0.1:3000/register \
@@ -433,7 +441,7 @@ curl -i -X POST 127.0.0.1:3000/register \
   -d '{"name":"Ada","email":"nope","password":"abc"}'
 ```
 
-Here is the entire response.
+This is the entire response.
 
 ```
 HTTP/1.1 400 Bad Request
@@ -442,9 +450,9 @@ Content-Length: 0
 
 ```
 
-There is no body. Not a shortened body, not a generic message: zero bytes, no
-content type, nothing. The four sentences we just built exist, and the caller
-receives none of them.
+There is no body. It is not a shorter body or a general message. It is zero
+bytes, with no content type. The four messages you just wrote exist, but the
+caller gets none of them.
 
 They went to the server log instead, and only the first one:
 
@@ -455,24 +463,26 @@ HttpApiSchemaError: Payload {
 }
 ```
 
-It gets worse. Send a request that leaves `password` out entirely and the
-response is byte for byte identical. A caller cannot tell a rule they broke
-from a field they forgot.
+It gets worse. Send a request with no `password` field at all, and you get
+exactly the same response. The caller cannot tell the difference between a rule
+they broke and a field they forgot.
 
 ## What people get wrong
 
-Assuming the messages come out because they went in. They are real, they are
-correct, and by default they reach a log file that the person filling in your
-signup form cannot read. Writing good validation messages and never checking
-what a client receives is the mistake, and it is easy to make because
-everything looks right from the inside.
+People assume that because they wrote the messages, the caller receives them.
+The messages are real and correct. But by default they go to a server log, and
+the person filling in your signup form cannot read it. The mistake is to write
+good validation messages and never check what a client receives. It is easy to
+make, because everything looks right from the server side.
 
-The fix is not more schemas. It is a single piece of wiring, applied once for
-the whole API, and it belongs next to a running endpoint rather than here.
+You do not fix it with more schemas. You fix it with one piece of setup code
+that applies to the whole API. It makes more sense to add it next to a working
+endpoint, so it comes later.
 
 ## Next
 
-[The user table](/learn/http-auth-api/03-the-user-table) puts these two
-schemas into a sqlite table and gets a repository over it, and
-[Hashing the password](/learn/http-auth-api/04-hashing-the-password) is where
-the empty 400 gets its body back.
+[The user table](/learn/http-auth-api/03-the-user-table) stores users in a
+sqlite table, using these two schemas, and builds a repository for it. A
+repository is the code that reads and writes the table. Then
+[Hashing the password](/learn/http-auth-api/04-hashing-the-password) puts a body
+back into that empty 400 response.

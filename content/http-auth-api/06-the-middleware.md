@@ -2,11 +2,11 @@
 title: The middleware
 order: 6
 slug: 06-the-middleware
-summary: One place that reads the bearer token, checks the signature and the expiry, and hands every endpoint behind it a caller it can trust.
+summary: One piece of code reads the bearer token and checks its signature and expiry, so every endpoint behind it can trust the caller.
 ---
 
-`/me` needs to know who is asking. So does every endpoint added after it. The
-version where each handler works that out for itself starts like this:
+`/me` needs to know who is asking. So does every endpoint you add after it. If
+each handler works that out for itself, each one starts like this:
 
 ```js
 const header = req.headers.authorization
@@ -14,30 +14,31 @@ const token = header?.slice('Bearer '.length)
 if (!token) return res.status(401).end()
 ```
 
-Three endpoints later there are three copies, one of them checks expiry and two
-forgot, and the one written on a Friday does `header.split(' ')[1]` and crashes
-on a request with no header at all.
+Three endpoints later, you have three copies of this code. One copy checks the
+expiry, and the other two forgot to. The copy that someone wrote on a Friday
+does `header.split(' ')[1]` and crashes on a request with no header at all.
 
-The work is identical every time, so it should happen once, before the handler
-runs. Code that sits in front of a handler like that is **middleware**.
+The work is the same every time, so it should happen once, before the handler
+runs. Code that runs in front of a handler like this is called middleware.
 
-## Two halves, kept apart
+## Two separate pieces
 
-An Effect middleware is written in two pieces, and the split matters.
+You write an Effect middleware in two pieces, and it matters that they stay
+separate.
 
-The **declaration** says what it needs from the request, what it gives the
-handler, and how it can fail. It lives beside the API, because it is part of
-the contract: an endpoint behind this middleware needs a token, and a
+The declaration says what the middleware needs from the request, what it gives
+the handler and how it can fail. It lives next to the API, because it is part of
+the contract. An endpoint behind this middleware needs a token, and a
 documentation page should say so.
 
-The **implementation** does the checking. It lives with the server code, and
-nothing outside the server should ever see it, because it is the half that
-holds the secret.
+The implementation does the checking. It lives with the server code. Nothing
+outside the server should ever see it, because this is the piece that holds the
+secret.
 
-## Declaring it
+## Declaring the middleware
 
-Start with the failure, in the file the others are in. One error covers every
-way a request can fail to prove who it is.
+Start with the failure, and put it in the same file as the other errors. One
+error covers every way a request can fail to prove who sent it.
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -50,9 +51,9 @@ export class Unauthorized extends Schema.TaggedError<Unauthorized>()(
 ) {}
 ```
 
-Then what the handler is given. `CurrentUser` is a service with no
-implementation of its own, because it is not built at startup. It is produced
-per request, by the middleware, and only exists behind it.
+Next, define what the handler receives. `CurrentUser` is a service with no
+implementation of its own, because nothing builds it at startup. The middleware
+creates it for each request, and it only exists behind the middleware.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -147,30 +148,33 @@ export class Authorization extends HttpApiMiddleware.Service<
 ```
 
 Put both classes above the endpoints in `api.ts`. `me` is about to refer to
-`Authorization`, and a class cannot be used before the line that declares it.
+`Authorization`, and you cannot use a class before the line that declares it.
 
-Three things about that declaration are easy to get wrong.
+Three details in that declaration are easy to get wrong.
 
-`provides` and `requires` go in the type argument, in the angle brackets, not
-in the options object below. `provides` is what handlers get. `requires` is
-what the middleware itself needs from elsewhere, and this one needs nothing, so
-it is `never`.
+First, `provides` and `requires` go in the type argument, inside the angle
+brackets, not in the options object below it. `provides` is what handlers get.
+`requires` is what the middleware itself needs from somewhere else. This one
+needs nothing, so it is `never`.
 
-`security` is a record of named schemes rather than a single one, so
-`{ bearer: ... }` and not `HttpApiSecurity.bearer` on its own. The name comes
-back in the implementation.
+Second, `security` is a record of named schemes, not a single scheme. A scheme
+is one way for a request to send its credential. With the bearer scheme, the
+request sends a token in the `Authorization` header, after the word `Bearer`.
+So you write `{ bearer: ... }`, not `HttpApiSecurity.bearer` on its own. You use
+the name `bearer` again in the implementation.
 
-`HttpApiSecurity.bearer` is a value, not a function. There are no brackets
-after it.
+Third, `HttpApiSecurity.bearer` is a value, not a function. Do not put
+parentheses after it.
 
-`CurrentUser` holds only an id. It could hold the whole user, and then `/me`
-would need no database at all, which sounds better than it is. A token lives an
-hour, so a name copied into it is a name that can be an hour out of date. The
-next chapter reads the row instead.
+`CurrentUser` holds only an id. It could hold the whole user, copied into the
+token, and then `/me` would not need the database at all. That sounds better
+than it is. A token lives for an hour, so a name copied into it can be an hour
+out of date. [Me and the public user](/learn/http-auth-api/07-me-and-the-public-user)
+reads the row from the database instead.
 
-## Implementing it
+## Implementing the middleware
 
-The implementation is a layer that returns one function per named scheme.
+The implementation is a layer that returns one function for each named scheme.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -372,51 +376,53 @@ export const AuthorizationLayer = Layer.effect(
 )
 ```
 
-`Tokens` is pulled once, when the layer is built, rather than on every request.
-That is why
-[me and the public user](/learn/http-auth-api/07-me-and-the-public-user) hands
-it to this layer separately from the services the handlers use.
+The layer gets `Tokens` once, when it is built, not on every request. That is
+why [Me and the public user](/learn/http-auth-api/07-me-and-the-public-user)
+gives `Tokens` to this layer separately from the services that the handlers use.
 
-`bearer` is the scheme name from the declaration. `credential` arrives already
-pulled out of the `Authorization` header, already stripped of the `Bearer `
-prefix, and already wrapped in a `Redacted`. That is the inbound direction the
-last chapter promised: a token that reaches you by accident in a log line is
-worth as much as a password, so it comes boxed, and `Redacted.value` is the
-deliberate act of opening it.
+`bearer` is the scheme name from the declaration. When `credential` reaches your
+function, Effect has already taken it out of the `Authorization` header, removed
+the `Bearer ` prefix and wrapped it in a `Redacted`.
 
-`httpEffect` is the handler, waiting. Returning it with a service attached runs
-it. Failing instead means it never runs at all.
+[Signing the token](/learn/http-auth-api/05-signing-the-token) said that
+incoming tokens are the ones that need `Redacted`, and here you get it for free.
+A token that ends up in a log line by accident is worth as much as a password.
+So it arrives wrapped, and you call `Redacted.value` when you deliberately want
+to open it.
+
+`httpEffect` is the handler, which has not run yet. If you return it with a
+service attached, it runs. If you fail instead, it never runs at all.
 
 ## What verifying means
 
-`verifyToken` is two lines and one catch, and the catch is doing more work than
-it looks like. Three separate things can go wrong, and all three end the same
-way.
+`verifyToken` is two lines and one catch, and the catch does more work than it
+seems to. Three different things can go wrong, and all three end the same way.
 
-The signature can fail to match, which means the token was edited or was made
-with a different secret. Somebody is trying something.
+First, the signature may not match. That means someone edited the token, or made
+it with a different secret. Somebody is trying to trick your server.
 
-The signature can be fine and `exp` already past, which means this was a real
-token an hour ago. Nobody is trying anything, they just took too long. It is
-still a 401, because the alternative is a token that never stops working. A
-token with no `exp` at all is refused the same way, because `verify` asks `jose`
-to require the claim.
+Second, the signature can be correct, but the time in `exp` has already passed.
+That means this was a real token an hour ago. Nobody is trying to trick anyone.
+The user just took too long. It is still a 401, because otherwise a token would
+never stop working. A token with no `exp` at all is refused the same way,
+because `verify` tells `jose` to require that claim.
 
-Or the token is valid and has no `sub` in it, which is why the subject goes
-through `Schema.decodeUnknownEffect` rather than being read off the payload. A
-signed token is not automatically a token this service issued.
+Third, the token can be valid but have no `sub` in it. That is why the code
+passes the subject through `Schema.decodeUnknownEffect` instead of reading it
+straight from the payload. A signed token is not automatically a token that this
+service issued.
 
-The first two come out of `jose` as a rejected promise, which is why
-[signing the token](/learn/http-auth-api/05-signing-the-token) wraps `verify`
-in `Effect.tryPromise`. Wrap it in `Effect.promise` instead and none of this
-catches: a bad token stops being a 401 and becomes a 500.
+`jose` reports the first two problems as a rejected promise, which is why
+[Signing the token](/learn/http-auth-api/05-signing-the-token) wraps `verify`
+in `Effect.tryPromise`. If you wrap it in `Effect.promise` instead, the catch
+never sees these failures. A bad token then gives a 500 instead of a 401.
 
-## Putting it in front of one endpoint
+## Adding it to one endpoint
 
-`/me` is the only endpoint here that needs a caller to prove who they are.
-Register and login are how a caller gets a token in the first place, so gating
-those two would leave nobody able to get one. Middleware attaches to a single
-endpoint, and that is the only change `api.ts` needs.
+`/me` is the only endpoint here where the caller must prove who they are.
+Register and login are how a caller gets a token in the first place. If those
+two required a token, nobody could ever get one. You can attach middleware to a
+single endpoint, and that is the only change `api.ts` needs.
 
 ```ts
 // src/api.ts, replacing the me endpoint
@@ -425,28 +431,28 @@ export const me = HttpApiEndpoint.get('me', '/me', {
 }).middleware(Authorization)
 ```
 
-`Unauthorized` never appears on `register` or `login`, and never had to be
-written on `me` either. It came with the middleware.
+`Unauthorized` never appears on `register` or `login`. You did not have to write
+it on `me` either, because it came with the middleware.
 
-The same call also works on a group, and then every endpoint in the group is
-gated. That is the right shape for an admin group where everything needs a
-token, and the wrong one here, so do not make this change to `authGroup`.
+The same call also works on a group, and then every endpoint in the group needs
+a token. That is a good fit for an admin group where everything needs a token.
+It is the wrong fit here, so do not make this change to `authGroup`.
 
 ```ts
 // not this project, and not an edit to make
 HttpApiGroup.make('admin').add(listUsers, deleteUser).middleware(Authorization)
 ```
 
-Endpoints added to a group after that call do not get the middleware, which is
-worth knowing before it surprises you.
+Endpoints that you add to a group after that call do not get the middleware. It
+is better to learn this now than to be surprised by it later.
 
-## Wiring it up
+## Providing it in main.ts
 
-Declaring the middleware on an endpoint is a promise the compiler now holds you
-to. Bun does not check types, so `bun run` would start regardless. Run the
-compiler yourself with `bunx tsc --noEmit` and it refuses, because `AuthApi`
-needs an `Authorization` and nothing in `main.ts` has one. The error lands on
-the `BunRuntime.runMain` line:
+Now that an endpoint declares the middleware, the compiler makes you provide it.
+Bun does not check types, so `bun run` would start anyway. Run the compiler
+yourself with `bunx tsc --noEmit`, and it fails, because `AuthApi` needs an
+`Authorization` and nothing in `main.ts` provides one. The error points at the
+`BunRuntime.runMain` line:
 
 ```
 src/main.ts: error TS2769: No overload matches this call.
@@ -456,10 +462,9 @@ src/main.ts: error TS2769: No overload matches this call.
       Type 'Authorization' is not assignable to type 'never'.
 ```
 
-`AuthorizationLayer` is what satisfies it, and it goes beside the other two
-layers rather than inside `provideRequest`. The middleware is a part of the API
-itself, so `Layer.provide` feeds it. `provideRequest` is only for what handlers
-ask for.
+`AuthorizationLayer` provides it. Put it next to the other two layers, not
+inside `provideRequest`. The middleware is part of the API itself, so you pass
+it in with `Layer.provide`. `provideRequest` is only for what handlers ask for.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -802,13 +807,13 @@ const ApiLive = HttpApiBuilder.layer(AuthApi).pipe(
 )
 ```
 
-The last line is the part that is easy to miss, because the error you get when
-it is absent looks like a contradiction. `AuthorizationLayer` asks for `Tokens`
-while it is being built, and the `Tokens` inside `provideRequest` is only there
-for the handlers. `provideRequest` satisfies what a handler asks for and
-nothing else, so `Tokens` has to be provided in both places. Leave the last line
-off and `bunx tsc --noEmit` reports the same shape of error as before, naming
-`Tokens` this time:
+The last line is easy to miss, because the error you get without it seems to
+contradict the code. `AuthorizationLayer` asks for `Tokens` while it is being
+built. The `Tokens` inside `provideRequest` is only there for the handlers.
+`provideRequest` provides what a handler asks for and nothing else, so you have
+to provide `Tokens` in both places. If you leave out the last line,
+`bunx tsc --noEmit` reports the same kind of error as before, but this time it
+names `Tokens`:
 
 ```
 src/main.ts: error TS2769: No overload matches this call.
@@ -816,20 +821,21 @@ src/main.ts: error TS2769: No overload matches this call.
       Type 'Tokens' is not assignable to type 'never'.
 ```
 
-It reads like a mistake, since `Tokens.layer` is right there, but the two uses
-are separate. Skip the compiler and `bun run` starts anyway, then fails during
-startup:
+The error looks wrong, because `Tokens.layer` is right there in the code. But
+the two uses are separate. If you skip the compiler, `bun run` starts anyway and
+then fails during startup:
 
 ```
 Error: Service not found: Tokens
 ```
 
-Restart, and a request with no token or a made up one now gets a 401 rather
-than reaching the handler. A request with a real token gets through the gate
-and hits the `me` stub, which still dies with a 500. The next chapter writes
-it.
+Restart the server. Now a request with no token, or with a made-up one, gets a
+401 and never reaches the handler. A request with a real token gets past the
+middleware and reaches the placeholder `me` handler, which still fails with a
+500. [Me and the public user](/learn/http-auth-api/07-me-and-the-public-user)
+writes the real one.
 
-## The whole path
+## The path of a request
 
 ```mermaid
 flowchart TD
@@ -844,19 +850,19 @@ flowchart TD
 
 ## What people get wrong
 
-Putting the implementation next to the declaration, in the file the API lives
-in. It compiles, and it works, and then somebody derives a client from that
-same API file and the secret goes with it.
+The first mistake is to put the implementation next to the declaration, in the
+same file as the API. It compiles, and it works. Then somebody derives a client
+from that API file, and the secret goes with it.
 
-The other one is treating a middleware as the place to load things. It is
-tempting: the middleware already knows who the caller is, so why not fetch
-their user, their permissions, their settings? Because every gated endpoint
-then pays for all of it, including the ones that need none of it. Verify in the
-middleware. Load in the handler.
+The second is to load data in the middleware. It is tempting, because the
+middleware already knows who the caller is. Why not fetch their user, their
+permissions and their settings there? Because then every protected endpoint pays
+for all of that work, including the endpoints that need none of it. Verify in
+the middleware. Load in the handler.
 
 ## Next
 
-`/me` is gated and has nothing to return yet.
+`/me` now needs a token, but it has nothing to return yet.
 [Me and the public user](/learn/http-auth-api/07-me-and-the-public-user)
-answers it with a shape that cannot contain a password hash, then stacks the
-whole application into one graph and starts it.
+makes it return a shape that cannot contain a password hash. Then it combines
+all the layers of the application into one graph and starts it.

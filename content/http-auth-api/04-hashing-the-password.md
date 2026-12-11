@@ -2,38 +2,40 @@
 title: Hashing the password
 order: 4
 slug: 04-hashing-the-password
-summary: Why the password column never holds a password, the register handler, and the one piece of wiring that gives the empty 400 its body back.
+summary: Why the password column never holds a password, how to write the register handler, and how to give the empty 400 response a body.
 ---
 
 The register handler receives a password and has to put something in the
-`passwordHash` column. The one thing it must not put there is the password.
+`passwordHash` column. It must not put the password there.
 
-Databases get copied to laptops, printed into logs, and occasionally stolen. A
-stolen table of passwords is an emergency for every other site those people
-used the same password on. A stolen table of hashes is a bad day.
+Databases get copied to laptops, printed into logs, and sometimes stolen. If
+someone steals a table of passwords, it is an emergency for every other site
+where those people used the same password. A stolen table of hashes is bad,
+but much less serious.
 
-## Hash, and why that alone is not enough
+## Why a hash alone is not enough
 
-A **hash** is a one way function. Feed it `Secret1` and you get a fixed string
-back. Feed it `Secret1` again and you get the same string. There is no
-practical way to run it backwards, so storing the hash lets you check a
-password later without ever keeping the password.
+A hash function only works in one direction. Give it `Secret1` and you get back
+a fixed string, called a hash. Give it `Secret1` again and you get the same
+string. There is no practical way to run it backwards. So you can store the
+hash, check a password against it later, and never keep the password.
 
-The gap is that "the same input gives the same output" cuts both ways. If two
-people pick `password123`, their rows match, and an attacker who works out one
-has worked out both. Worse, they can work out a huge list of common passwords
-once, in advance, and just look your hashes up.
+The problem is that the same input always gives the same output. If two people
+pick `password123`, their rows match, and an attacker who works out one
+password has worked out both. Worse, the attacker can hash a huge list of
+common passwords once, in advance, and then just look your hashes up in that
+list.
 
-A **salt** closes that. It is a chunk of random data mixed in before hashing,
-different for every row, and stored alongside the hash. Now the same password
-produces a different result for every user, and a precomputed list is worth
-nothing.
+A salt fixes this. It is a piece of random data that is mixed in with the
+password before hashing. Every row gets a different salt, and the salt is
+stored next to the hash. Now the same password gives a different result for
+every user, and a list prepared in advance is useless.
 
-## Bun does both
+## Bun hashes and salts for you
 
-Bun ships password hashing in its runtime, and it is argon2id, which is a hash
-deliberately designed to be slow and memory hungry so that guessing at scale is
-expensive.
+Bun has password hashing built into its runtime. By default it uses argon2id, a
+hash function that is slow and uses a lot of memory on purpose. That makes it
+expensive to guess large numbers of passwords.
 
 ```ts twoslash
 import { password } from 'bun'
@@ -43,23 +45,23 @@ const ok = await password.verify('Secret1', hashed)
 //    ^?
 ```
 
-There is no salt argument, and no salt column in
-[the user table](/learn/http-auth-api/03-the-user-table). Bun generates a fresh
-salt per call and writes it into the output string, along with the algorithm
-and its settings:
+There is no salt argument here, and there is no salt column in
+[the user table](/learn/http-auth-api/03-the-user-table). Bun generates a new
+salt on every call. It writes the salt into the output string, together with
+the name of the algorithm and its settings:
 
 ```
 $argon2id$v=19$m=65536,t=2,p=1$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaaJObG
 ```
 
-`verify` reads all of that back out of the stored string, which is why it needs
-no salt argument either. So the design still salts every password. It just does
-not make you hold it.
+`verify` reads all of that from the stored string, so it needs no salt argument
+either. Every password still gets a salt. You just do not have to look after it
+yourself.
 
-## Behind a service
+## Put hashing behind a service
 
-Hashing goes in a service rather than being called directly, because argon2id
-is slow on purpose and a test suite that hashes for real is one nobody runs.
+Put the hashing in a service instead of calling Bun directly. argon2id is slow
+on purpose, and nobody wants to run a test suite that does real hashing.
 
 ```ts twoslash
 // src/auth.ts
@@ -83,16 +85,16 @@ export class PasswordHasher extends Context.Service<PasswordHasher>()(
 }
 ```
 
-`Effect.promise` is for a promise you have decided cannot meaningfully fail. If
-hashing throws, the process is out of memory, which is not a thing the caller
-can handle.
+Use `Effect.promise` for a promise that you have decided cannot fail in any
+useful way. If hashing throws, the process is out of memory, and the caller
+cannot do anything about that.
 
 ## The register handler
 
-`src/handlers.ts` already exists, holding the three stubs from
-[email and password](/learn/http-auth-api/02-email-and-password). Here is the
-register one, written for real. Everything it imports was exported by the
-chapter that made it.
+`src/handlers.ts` already exists. It holds the three stubs from
+[Email and password](/learn/http-auth-api/02-email-and-password). Here is the real
+register handler. Everything it imports was already exported in the chapter
+that created it.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -245,31 +247,36 @@ export const register = Effect.fn('register')(
 )
 ```
 
-`register` takes the payload rather than being a bare Effect, because the
-endpoint hands it one. `Effect.fn` names it, which puts that name on the
-trace.
+`register` is a function that takes the payload, not a bare Effect, because the
+endpoint passes it a payload. `Effect.fn` gives the function a name, and that
+name appears on the trace, which is the record of what ran during a request.
 
-The body is four steps and no decisions. The payload arrived validated, the
-status codes live on the schemas, and nothing here mentions 201 or 409.
+The body is four steps and makes no decisions. The payload is already
+validated when it arrives. The status codes are set on the schemas, so
+nothing here mentions 201 or 409.
 
-The second argument to `Effect.fn` sorts the failures, and it is there because
-the body fails in ways the endpoint never declared: a `SqlError` from either
-repository call, a schema issue from building the row. A caller can act on
-neither, so one failure stays a failure and the rest become defects, which is a
-500 and a log line rather than a 409 blaming an email address for a broken
-disk.
+The second argument to `Effect.fn` sorts the failures. You need it because the
+body can fail in ways that the endpoint never declared:
 
-That 500 arrives with no body.
-[Me and the public user](/learn/http-auth-api/07-me-and-the-public-user) gives
-it one.
+- a `SqlError` from either repository call
+- a schema issue from building the row.
 
-## Attaching it to the endpoint
+A caller can do nothing about either one. So `EmailAlreadyTaken` stays a
+failure, and everything else becomes a defect. A defect means a 500 response
+and a line in the log. That is better than a 409 that blames an email address
+for a broken disk.
 
-`HttpApiBuilder.group` connects a handler to the endpoint declared at the start
-of the track. `handlers.ts` already has an `AuthHandlers`, so this replaces it
-rather than sitting below it: two in one file is a duplicate declaration, and
-keeping the old one leaves `register` a stub that dies with `register is not
-written yet`.
+For now, that 500 response has no body.
+[Me and the public user](/learn/http-auth-api/07-me-and-the-public-user) adds
+one.
+
+## Attach the handler to the endpoint
+
+`HttpApiBuilder.group` connects a handler to an endpoint that you declared at
+the start of the track. `handlers.ts` already has an `AuthHandlers`, so replace
+it with this one. Do not add the new one below it, because two in one file is a
+duplicate declaration. And if you keep the old one, `register` stays a stub that
+dies with `register is not written yet`.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -458,16 +465,20 @@ export const AuthHandlers = HttpApiBuilder.group(AuthApi, 'auth', (handlers) =>
 )
 ```
 
-`'register'` is the endpoint name, not the path. The compiler checks it exists,
-that what you return matches the success schema, and that `register` cannot
-fail in a way the endpoint did not declare. Leave the transform out and this
-line stops compiling.
+`'register'` is the name of the endpoint, not its path. The compiler checks
+three things:
 
-`login` and `me` keep their stubs for now, and get real handlers in
-[signing the token](/learn/http-auth-api/05-signing-the-token) and
-[me and the public user](/learn/http-auth-api/07-me-and-the-public-user).
+- an endpoint with that name exists
+- what you return matches the success schema
+- `register` cannot fail in a way that the endpoint did not declare.
 
-The handler asks for the hasher, so `main.ts` has to hand it over.
+If you remove the second argument to `Effect.fn`, this line stops compiling.
+
+`login` and `me` keep their stubs for now. They get real handlers in
+[Signing the token](/learn/http-auth-api/05-signing-the-token) and
+[Me and the public user](/learn/http-auth-api/07-me-and-the-public-user).
+
+The handler asks for the password hasher, so `main.ts` has to provide it.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -677,10 +688,10 @@ const ApiLive = HttpApiBuilder.layer(AuthApi).pipe(
 )
 ```
 
-`PasswordHasher.layer` joins the repository behind `provideRequest`, because a
-handler is what wants it.
+`PasswordHasher.layer` goes into `provideRequest` together with the repository
+layer, because a handler is what needs it.
 
-Registering works:
+Now you can register a user:
 
 ```sh
 curl -i -X POST 127.0.0.1:3000/register \
@@ -694,24 +705,27 @@ HTTP/1.1 201 Created
  "email":"ada@example.com","createdAt":"2026-09-14T07:19:22.855Z"}
 ```
 
-Note what is not in that body. Nobody removed it, and
+Notice that the body has no `passwordHash`. No code here removed it.
 [Me and the public user](/learn/http-auth-api/07-me-and-the-public-user)
 explains why it was never there.
 
-Send the same email twice and the second one is a 409, which leaks something:
-anyone can discover whether an address has an account here by trying to
-register it. You cannot both reject duplicate signups and hide who is
-registered, so this is a trade rather than a bug. Know you made it.
+If you send the same email twice, the second request gets a 409. This leaks
+information: anyone can find out whether an email address has an account here
+by trying to register it. You cannot reject duplicate signups and also hide who
+is registered. So this is a trade-off, not a bug. Make sure you know that you
+chose it.
 
-## Giving the 400 its body back
+## Give the 400 response a body
 
-[Email and password](/learn/http-auth-api/02-email-and-password) left the
-caller with zero bytes. Here is why: every request that fails to decode
-produces the same shared empty response, and the messages go to the log. No
-setting gives that response a body.
+In [Email and password](/learn/http-auth-api/02-email-and-password), the caller
+got zero bytes back. The reason is that every request that fails to decode,
+because its data does not match the schema, gets the same shared empty
+response. The error messages go to the log. No setting gives that response a
+body.
 
-There is one hook. A middleware can catch the decoding failure before it
-becomes a response, which lets you answer it yourself.
+There is one place where you can step in: a middleware, which is code that runs
+between the request and your handler. A middleware can catch the decoding failure before it becomes
+a response, so you can answer it yourself.
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -754,14 +768,16 @@ export class ErrorHandler extends HttpApiMiddleware.Service<ErrorHandler>()(
 ) {}
 ```
 
-The error goes in `errors.ts` with the rest, and the middleware declaration in
-`api.ts` next to the endpoints, for the same reason
-[the middleware](/learn/http-auth-api/06-the-middleware) puts `Authorization`
-there: a 400 with messages is part of what a client is promised.
+The error goes in `errors.ts` with the other errors. The middleware declaration
+goes in `api.ts`, next to the endpoints. The reason is the same one that puts
+`Authorization` there in
+[The middleware](/learn/http-auth-api/06-the-middleware): a 400 with messages
+is part of what you promise to a client.
 
-The implementation goes in `auth.ts`, and
-`HttpApiMiddleware.layerSchemaErrorTransform` exists for exactly this. It hands
-you the decoding failure and takes whatever you want to fail with instead.
+The implementation goes in `auth.ts`.
+`HttpApiMiddleware.layerSchemaErrorTransform` is made for exactly this job. It
+gives you the decoding failure, and you give back the error that you want to
+fail with instead.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -927,14 +943,17 @@ export const ErrorHandlerLayer = HttpApiMiddleware.layerSchemaErrorTransform(
 )
 ```
 
-`schemaError.cause.issue` is the value
-[email and password](/learn/http-auth-api/02-email-and-password) formatted by
-hand, so the same formatter does the job.
+`schemaError.cause.issue` is the same value that you formatted by hand in
+[Email and password](/learn/http-auth-api/02-email-and-password), so the same
+formatter works here.
 
-Declaring `ErrorHandler` does nothing until the API uses it. It goes on the API
-rather than on `register`, so login gets it for nothing. The same expression
-asks for every failure rather than the first, with the option chapter two
-passed to `decodeUnknownEffect`, here as an annotation on request bodies.
+Declaring `ErrorHandler` does nothing until the API uses it. Add it to the
+whole API, not to `register`, so that login gets it too with no extra work. In
+the same expression, ask for every failure instead of only the first. This is
+the option that you passed to `decodeUnknownEffect` in
+[Email and password](/learn/http-auth-api/02-email-and-password). Here you set
+it with an annotation, a setting attached to the API, and it applies to request
+bodies.
 
 ```ts twoslash
 // @filename: src/errors.ts
@@ -967,11 +986,11 @@ export const AuthApi = HttpApi.make('AuthApi')
   .annotate(HttpApi.PayloadParseOptions, { errors: 'all' })
 ```
 
-`AuthApi` has to sit below the `ErrorHandler` class. A class is not usable
-before the line that declares it, and the compiler says so if the order is
-wrong.
+`AuthApi` has to come below the `ErrorHandler` class in the file. You cannot use
+a class before the line that declares it, and the compiler tells you if the
+order is wrong.
 
-`ErrorHandlerLayer` goes into `main.ts` with plain `Layer.provide`, because
+Add `ErrorHandlerLayer` to `main.ts` with a plain `Layer.provide`, because
 middleware belongs to the API, not to the handlers.
 
 ```ts twoslash
@@ -1224,7 +1243,7 @@ const ApiLive = HttpApiBuilder.layer(AuthApi).pipe(
 )
 ```
 
-The same request now answers:
+Now the same bad request gets this response:
 
 ```
 HTTP/1.1 400 Bad Request
@@ -1237,25 +1256,27 @@ Content-Type: application/json
   {"path":"password","message":"Password must contain a digit"}]}
 ```
 
-All four sentences from chapter two, in one response. The caller went from zero
-bytes to a field and a reason for each rule it broke, which is the difference
-between a form that can point at the problem and one that cannot. A missing
-field arrives the same way, as `Missing key` at the path that was absent, and
-an empty body `{}` reports all three at once.
+All four messages from [Email and password](/learn/http-auth-api/02-email-and-password)
+arrive in one response. Before, the caller got zero bytes. Now they get the
+field and the reason for each rule they broke. That is the difference between a
+form that can point at the problem and one that cannot. A missing field is
+reported the same way, as `Missing key` at the path of that field. An empty
+body `{}` reports all three missing fields at once.
 
-Leave the annotation off and the framework decodes with Schema's defaults, which
-stop at the first failure. The same request then reports only the email.
+If you leave out the annotation, the framework decodes with the default settings
+of Schema, which stop at the first failure. Then the same request reports only
+the email.
 
 ## What people get wrong
 
-Treating that middleware as a pattern to copy elsewhere. It exists because a
-decoding failure has no body of its own, and it is written once, in one file, so
-if a later release gives that failure a default body it is one function to
-delete.
+One mistake is to treat this middleware as a pattern to copy elsewhere. It
+exists only because a decoding failure has no body of its own. You write it once, in one file. If a
+later release gives that failure a default body, you only have to delete one
+function.
 
 ## Next
 
-An account exists, and there is still no way to prove you own it.
-[Signing the token](/learn/http-auth-api/05-signing-the-token) issues one at
-login, keeps the signing secret out of every log line, and refuses to say
-whether it was the email or the password you got wrong.
+You now have an account, but no way to prove that it is yours.
+[Signing the token](/learn/http-auth-api/05-signing-the-token) gives you a
+token at login to prove it. It also keeps the signing secret out of every log
+line, and it does not say whether the email or the password was wrong.

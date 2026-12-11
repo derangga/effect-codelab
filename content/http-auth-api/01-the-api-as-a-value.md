@@ -2,10 +2,10 @@
 title: The API as a value
 order: 1
 slug: 01-the-api-as-a-value
-summary: Describe register, login and user profile as one value the compiler can read, before writing a single handler.
+summary: Describe the register, login and user profile endpoints as one value the compiler can read, before you write any handler.
 ---
 
-Here is how most backends describe an endpoint.
+This is how most backends describe an endpoint.
 
 ```js
 app.post('/register', async (req, res) => {
@@ -15,34 +15,36 @@ app.post('/register', async (req, res) => {
 })
 ```
 
-Ask that code a question and it cannot answer. What does `/register` accept?
-Read the body. What does it return? Read further. What can go wrong, and with
-which status? Nobody knows without running it. The description of the endpoint
-exists only as the behaviour of a function.
+You cannot ask this code questions. What does `/register` accept? You have to
+read how it uses the body. What does it return? You have to read further. What
+can go wrong, and with which status? You cannot know without running it. The
+only description of the endpoint is what the function does.
 
-This chapter writes the description down instead, as an ordinary value, before
-any handler exists.
+In this chapter, you write the description down as an ordinary value, before any
+handler exists.
 
 ## An endpoint is five facts
 
-Strip away the framework and every HTTP endpoint is the same five facts:
+Without the framework, every HTTP endpoint is the same five facts:
 
 1. A method, like `POST`.
 2. A path, like `/register`.
 3. What comes in.
 4. What goes out when it works.
-5. How it can fail, and with what status.
+5. How it can fail, and with which status.
 
-In the code above, fact one and two are arguments to `app.post`. Facts three
-and four are implied by how the function happens to behave. Fact five is
-usually a comment, or nothing. We are going to write all five in one place,
-where the compiler can see them.
+In the code above, facts one and two are arguments to `app.post`. You have to
+guess facts three and four from what the function does. Fact five is usually a
+comment, or nothing. We will write all five in one place, where the compiler can
+see them.
 
-## Shapes first
+## Describe the data first
 
-Facts three and four are shapes of data, and in Effect a shape is a **schema**:
-a value that is both a TypeScript type and a runtime validator. One definition,
-two jobs. The Basic Effect track built these; here we only use them.
+Facts three and four describe the shape of some data. In Effect, you describe a
+shape with a schema. A schema is a value that gives you both a TypeScript type
+and a check that runs while the program runs. You write one definition and it
+does both jobs. The [Basic Effect](/learn/basic-effect) track shows how to
+build schemas. Here we only use them.
 
 ```ts twoslash
 // src/domain.ts
@@ -64,28 +66,29 @@ export const PublicUser = Schema.Struct({
 })
 ```
 
-Everything in `domain.ts` is exported, because `api.ts` is about to import it.
-The same goes for every file in this project: nothing is private to a module
-here, because every one of them exists to be assembled in `main.ts`.
+Everything in `domain.ts` is exported, because `api.ts` will import it. The same
+is true for every file in this project. No file keeps anything private, because
+each one exists to be put together in `main.ts`.
 
-`RegisterPayload` is what a caller sends. `PublicUser` is what comes back, and
-it holds no password of any kind. It is a first sketch:
-[the user table](/learn/http-auth-api/03-the-user-table) replaces it with a
-shape derived from the database row, and says so when it does.
+`RegisterPayload` is what a caller sends. `PublicUser` is what the caller gets
+back, and it holds no password in any form. It is a first draft.
+[The user table](/learn/http-auth-api/03-the-user-table) replaces it with a
+shape built from the database row, and tells you when it does.
 
-Those fields are plain strings for now. The next chapter turns them into an
-email that has to look like an email and a password that has to earn its place,
-and nothing else in this chapter has to change when it does. That is the point
-of putting the shape in one named value.
+For now, those fields are plain strings.
+[Email and password](/learn/http-auth-api/02-email-and-password) turns them
+into an email that must look like an email and a password that must follow
+rules. When it does, nothing else in this chapter has to change. That is why the
+shape lives in one named value.
 
-## Failure is a shape too
+## Describe failures the same way
 
-Fact five gets the same treatment. A failure is a value with a tag, some
-fields, and the HTTP status it should produce.
+Fact five works the same way. A failure is a value with a tag (a name that
+identifies it), some fields, and the HTTP status it should produce.
 
-Failures get a file of their own, `errors.ts`. Every one this service can
-return ends up in it, so when a handler fails with something and you want to
-know what a caller sees, there is one place to look rather than five.
+Failures get their own file, `errors.ts`. Every failure this service can return
+goes in it. When a handler fails and you want to know what the caller sees, you
+look in one place, not five.
 
 ```ts twoslash
 // src/errors.ts
@@ -98,13 +101,13 @@ export class EmailAlreadyTaken extends Schema.TaggedError<EmailAlreadyTaken>()(
 ) {}
 ```
 
-The third argument is where the status lives. Declaring it here means no
-handler ever writes `res.status(409)`, and every place this error can surface
-agrees on what it means.
+The third argument holds the status. Because you declare it here, no handler
+ever writes `res.status(409)`. Every place that can return this error agrees on
+what it means.
 
-## One endpoint, all five facts
+## All five facts in one endpoint
 
-Now the five facts fit in one expression.
+Now all five facts fit in one expression.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -158,17 +161,17 @@ export const register = HttpApiEndpoint.post('register', '/register', {
 })
 ```
 
-`'register'` is the name this endpoint answers to in code, separate from the
-path it answers to over HTTP. `HttpApiSchema.status(201)` says a successful
-register is a 201 rather than the default 200.
+`'register'` is the name of this endpoint in your code. It is separate from the
+path that HTTP callers use. `HttpApiSchema.status(201)` says that a successful
+register returns 201, not the default 200.
 
-Nothing has been served. `register` is a value sitting in a variable, and you
-could log it, or pass it to a function.
+Nothing is being served yet. `register` is only a value in a variable. You can
+log it or pass it to a function.
 
-## Grouping them
+## Group the endpoints
 
-Login needs two more shapes and one more failure, and each goes in the file its
-kind lives in.
+Login needs two more shapes and one more failure. Each one goes in the file for
+its kind. The shapes go in `domain.ts`:
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -184,7 +187,7 @@ export type LoginPayload = typeof LoginPayload.Type
 export const LoginResult = Schema.Struct({ token: Schema.String })
 ```
 
-The failure goes in the other file:
+The failure goes in `errors.ts`:
 
 ```ts twoslash
 import { Schema } from 'effect'
@@ -197,8 +200,8 @@ export class InvalidCredentials extends Schema.TaggedError<InvalidCredentials>()
 ) {}
 ```
 
-Then two more endpoints in `api.ts`, a group to hold all three, and the API
-itself.
+Then add two more endpoints to `api.ts`, a group that holds all three, and the
+API itself.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -267,35 +270,37 @@ export const authGroup = HttpApiGroup.make('auth').add(register, login, me)
 export const AuthApi = HttpApi.make('AuthApi').add(authGroup)
 ```
 
-`/me` has no declared error yet. It needs a caller to prove who they are, and
-proving that is a job for middleware, which arrives later. Its failure will be
-declared then, in one place, rather than repeated on every endpoint that needs
-a login.
+`/me` has no declared error yet. The caller of `/me` must prove who they are,
+and checking that proof is a job for middleware, which you add later. You
+declare the failure then, in one place, instead of repeating it on every
+endpoint that needs a login.
 
-## What this bought
+## What you get from this
 
-The whole surface of the service is now a value. Three things follow from that,
-and the rest of the track spends them.
+The whole public side of the service is now a value. That gives you three
+things, and the rest of the track uses them.
 
-The compiler can check handlers against it. It will refuse to build a server
-that forgets an endpoint, or answers one with the wrong shape.
+First, the compiler can check your handlers against it. It refuses to build a
+server that forgets an endpoint, or answers one with the wrong shape.
 
-A documentation page can be generated from it, which is the bonus chapter.
+Second, you can generate a documentation page from it. That is
+[Bonus: API docs with Scalar](/learn/http-auth-api/08-bonus-scalar).
 
-And a client can be derived from it, so a frontend calls `login` without anyone
-writing a URL. This track does not build that client, but the
-[Fullstack Monorepo](/learn/fullstack-monorepo) track is about exactly that.
+Third, you can generate a client from it, so a frontend calls `login` and nobody
+writes a URL. This track does not build that client, but the
+[Fullstack Monorepo](/learn/fullstack-monorepo) track does exactly that.
 
 ## What people get wrong
 
-Reaching for a handler first, and treating the declaration as paperwork to be
-filled in afterwards. The declaration is the contract. When it comes first, the
-handler has nothing left to decide, which is why the handlers in this track are
-three or four lines each.
+The first mistake is to write the handler first, and treat the declaration as
+paperwork to fill in later. The declaration is the contract: the promise about
+what goes in and what comes out. When you write it first, the handler has no
+decisions left to make. That is why the handlers in this track are only three or
+four lines each.
 
-The other one is a compile error worth meeting now. `HttpApiSchema.status`
-works by piping onto a schema value, so it cannot be piped onto a class you are
-in the middle of declaring.
+The second mistake causes a compile error, so it is useful to see it now.
+`HttpApiSchema.status` works when you pipe it onto a schema value. You cannot
+pipe it onto a class that you are still declaring.
 
 ```ts twoslash
 // @errors: 2310 2506
@@ -308,14 +313,14 @@ class TooManyRequests extends Schema.TaggedError<TooManyRequests>()(
 ).pipe(HttpApiSchema.status(429)) {}
 ```
 
-The class ends up referencing itself in its own base expression. On an error
-class, pass the status as the third argument instead, the way
-`EmailAlreadyTaken` does above.
+The class ends up referring to itself in the expression it extends. On an error
+class, pass the status as the third argument instead, as `EmailAlreadyTaken`
+does above.
 
 ## Next
 
-Three fields on `RegisterPayload` are still plain strings, which means the
+All three fields on `RegisterPayload` are still plain strings. This means the
 service currently accepts `""` as an email and `"a"` as a password.
-[Email and password](/learn/http-auth-api/02-email-and-password) makes them
-earn their types, and ends by discovering something surprising about what a
-caller actually sees when they fail.
+[Email and password](/learn/http-auth-api/02-email-and-password) gives them
+stricter types. It ends with a surprise about what a caller actually sees when
+a value fails the rules.

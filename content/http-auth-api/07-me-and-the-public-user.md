@@ -2,17 +2,17 @@
 title: Me and the public user
 order: 7
 slug: 07-me-and-the-public-user
-summary: A response shape that has no password hash to leak, a deleted user handled honestly, and the whole application stacked into one graph and started.
+summary: A response shape with no password hash to leak, an honest answer for a deleted user, and the whole application connected into one graph and started.
 ---
 
 The row that comes out of the database has a password hash in it. The response
-that goes to the browser must not. In most codebases the only thing between
-those two sentences is a person remembering, usually by writing a second type
-and keeping it in step by hand.
+that goes to the browser must not. In most codebases, only a person's memory
+makes sure of that. Usually that person writes a second type for the response
+and updates it by hand to match the first.
 
 [The user table](/learn/http-auth-api/03-the-user-table) already removed that
-job. `User.json` is the same declaration with the sensitive fields taken out,
-derived rather than maintained.
+job. `User.json` is the same declaration without the sensitive fields. Effect
+derives it from `User`, so you do not maintain it.
 
 ## The response schema
 
@@ -35,13 +35,14 @@ type UserJson = typeof User.json.Type
 //   ^?
 ```
 
-That is not a copy of `User` with a field deleted. It is `User`, viewed through
-the rule that `Model.Sensitive` fields are not for JSON. Add a `phone` column
-next year and it appears here. Mark it sensitive and it never does.
+That is not a copy of `User` with a field deleted. It is `User` itself, with one
+rule applied: `Model.Sensitive` fields do not go into JSON. Add a `phone` column
+next year and it appears here. Mark it sensitive and it never appears.
 
-It is already the endpoint's success schema, since
-[the user table](/learn/http-auth-api/03-the-user-table) swapped `PublicUser`
-out for it, so the guarantee reaches the wire with no change to make:
+It is already the endpoint's success schema, because
+[the user table](/learn/http-auth-api/03-the-user-table) replaced `PublicUser`
+with it. So the guarantee also covers what is sent over the network, and you
+have nothing to change:
 
 ```ts
 // src/api.ts, already written, shown for the success field
@@ -52,8 +53,8 @@ export const me = HttpApiEndpoint.get('me', '/me', {
 
 ## The handler
 
-The middleware has already established who is asking, so the handler is two
-lines and a decision.
+The middleware has already found out who is asking. That leaves the handler with
+two lines of work and one decision.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -317,8 +318,9 @@ export const me = Effect.gen(function* () {
 )
 ```
 
-`me` takes no argument, unlike the other two, because `/me` has no payload. The
-one thing it needs comes from `CurrentUser`, which the middleware attached.
+Unlike the other two handlers, `me` takes no argument, because `/me` has no
+payload. The only thing it needs comes from `CurrentUser`, which the middleware
+attached.
 
 ```ts twoslash
 // @filename: src/domain.ts
@@ -647,13 +649,13 @@ export const AuthHandlers = HttpApiBuilder.group(AuthApi, 'auth', (handlers) =>
 )
 ```
 
-No stubs left. Every endpoint in the group is answered by real code, and the
+No stubs are left. Real code now answers every endpoint in the group, and the
 three `Effect.die` placeholders from
 [email and password](/learn/http-auth-api/02-email-and-password) are gone.
 
-The handler returns a whole `User`, hash and all. It never gets encoded as one,
-because the endpoint declared `User.json` and the encoding happens on the way
-out. Here is the actual response:
+The handler returns a whole `User`, including the hash. But the response is
+never encoded as a whole `User`. The endpoint declared `User.json`, and Effect
+encodes the value with that schema on the way out. Here is the actual response:
 
 ```
 HTTP/1.1 200 OK
@@ -663,32 +665,33 @@ Content-Type: application/json
  "email":"ada@example.com","createdAt":"2026-09-14T07:20:44.392Z"}
 ```
 
-The value in memory had a `passwordHash`. The bytes on the wire do not, and no
-handler did that.
+The value in memory had a `passwordHash`. The bytes sent over the network do
+not, and no handler had to remove it.
 
-## A token for a user who is gone
+## A token for a deleted user
 
-`findById` fails when there is no row. That happens with a perfectly valid,
-unexpired token: the account was deleted in the last hour, and the token has
-not caught up.
+`findById` fails when there is no row. That can happen with a token that is
+completely valid and has not expired. The account was deleted in the last hour,
+but the token still points to it.
 
-That is the branch caught above, and it returns 401 rather than 404. Both look
-defensible, and 401 is the right one. A 404 tells whoever holds that token that
-their credential is still good and merely pointed at nothing, which is a useful
-hint for somebody working through stolen tokens. The credential no longer
-identifies anybody, so the honest answer is the same one a forged token gets.
+The handler above catches that case and returns 401, not 404. You could defend
+either one, but 401 is the right one. A 404 tells whoever holds that token that
+their credential is still good and only points at nothing. That is a useful hint
+for somebody who is testing stolen tokens one by one. The credential no longer
+identifies anybody, so the honest answer is the same one that a forged token
+gets.
 
-This is also the payoff for `CurrentUser` carrying only an id. A middleware
-that trusted the token's claims would have cheerfully returned the name of a
-user who no longer exists.
+This is also why it helps that `CurrentUser` carries only an id. A middleware
+that trusted the claims inside the token would have happily returned the name of
+a user who no longer exists.
 
 ## When the code breaks
 
-Every handler here turns its unexpected failures into defects, and that is the
-right call: a `SqlError` is not something a caller can act on. But a defect
-ends the request with a 500 and no body whatsoever, so a client cannot tell a
-broken database from a broken deploy, and cannot show the person in front of it
-anything at all.
+Every handler here turns its unexpected failures into defects. That is the right
+choice, because a caller can do nothing about a `SqlError`. But a defect ends
+the request with a 500 and no body at all. So a client cannot tell a broken
+database from a broken deploy, and it has nothing to show the person who is
+using it.
 
 One more middleware fixes that, and it is the last one.
 
@@ -779,10 +782,10 @@ export class CrashHandler extends HttpApiMiddleware.Service<CrashHandler>()(
 ) {}
 ```
 
-A middleware that is declared and never attached does nothing, and the compiler
-stays quiet about it. Chain it onto the API next to `ErrorHandler`, and keep
-both classes above `AuthApi`, since a class cannot be used before the line that
-declares it.
+If you declare a middleware and never attach it, it does nothing, and the
+compiler does not warn you. Chain it onto the API next to `ErrorHandler`. Keep
+both classes above `AuthApi`, because you cannot use a class before the line
+that declares it.
 
 ```ts twoslash
 // @filename: src/errors.ts
@@ -1070,9 +1073,9 @@ export const CrashHandlerLayer = Layer.succeed(CrashHandler, (httpEffect) =>
 )
 ```
 
-`Effect.catchDefect` sees only defects, so every typed failure the handlers
-declare passes through it untouched. What it does catch gets logged in full and
-answered with a sentence that gives nothing away:
+`Effect.catchDefect` sees only defects, so every typed failure that the handlers
+declare passes through it unchanged. When it does catch something, it logs all
+the details and answers with a sentence that reveals nothing:
 
 ```
 HTTP/1.1 500 Internal Server Error
@@ -1081,18 +1084,18 @@ Content-Type: application/json
 {"_tag":"InternalError","message":"Something went wrong"}
 ```
 
-The uselessness of that message is the point. A `SqlError` names tables and
-sometimes credentials, and a stack trace names your file layout, so neither
-belongs in a response to somebody you have never met. The caller gets a `_tag`
-they can branch on and a sentence they can display. You get the rest, in the
-log, with the trace it happened on.
+That message is useless on purpose. A `SqlError` names tables and sometimes
+credentials. A stack trace shows how your files are laid out. Neither belongs in
+a response to a stranger. The caller gets a `_tag` that their code can check and
+a sentence that they can display. You get everything else in the log, with the
+trace where it happened.
 
-## Stacking it up
+## Putting it all together
 
-`main.ts` has grown a line at a time: the repository in
+`main.ts` has grown one line at a time. You added the repository in
 [the user table](/learn/http-auth-api/03-the-user-table), the hasher and the
 error handler in
-[hashing the password](/learn/http-auth-api/04-hashing-the-password), the
+[hashing the password](/learn/http-auth-api/04-hashing-the-password), and the
 tokens in [signing the token](/learn/http-auth-api/05-signing-the-token). One
 piece is left, and it is the one that does not follow the pattern.
 
@@ -1487,27 +1490,27 @@ const ServerLive = HttpRouter.serve(ApiLive).pipe(
 BunRuntime.runMain(Layer.launch(ServerLive))
 ```
 
-The three services behind `provideRequest` got a name, `ServicesLive`, and the
-two remaining middlewares went on with `Layer.provide`, because middleware
-belongs to the API rather than to the handlers.
+The three services behind `provideRequest` now have a name, `ServicesLive`. The
+two remaining middlewares are added with `Layer.provide`, because middleware
+belongs to the API, not to the handlers.
 
-Then `Tokens.layer` appears a second time on its own line, which looks like a
-mistake and is not. `AuthorizationLayer` needs `Tokens` while it is being built,
-and `provideRequest` supplies only what handlers ask for, so it never reaches
-the middleware. Naming a layer twice in one graph still builds it once, so there
-is one `Tokens` and one secret.
+Then `Tokens.layer` appears a second time, on its own line. That looks like a
+mistake, but it is not. `AuthorizationLayer` needs `Tokens` while it is being
+built. `provideRequest` supplies only what handlers ask for, so its `Tokens`
+never reaches the middleware. If you name a layer twice in one graph, Effect
+still builds it only once. So there is one `Tokens` and one secret.
 
-`HttpRouter.serve` turns the routes into something that wants a server.
-`BunHttpServer.layer` is that server. `Layer.launch` starts it and holds it
-open, and `runMain` handles the interrupt when you press control C.
+`HttpRouter.serve` turns the routes into a layer that needs a server.
+`BunHttpServer.layer` is that server. `Layer.launch` starts it and keeps it
+running, and `runMain` handles the interrupt when you press control C.
 
-The `hostname` is optional. Leave it out and the server still starts, but on
-`::`, the address that matches every network interface, and the log line reads
-`Listening on http://[::]:3000`. Naming `127.0.0.1` keeps a development server,
-and the database file behind it, on this machine, and makes the address in the
-log the one every `curl` command in this track uses.
+The `hostname` is optional. If you leave it out, the server still starts, but it
+listens on `::`, the address that matches every network interface. The log line
+then reads `Listening on http://[::]:3000`. If you name `127.0.0.1`, the
+development server and the database file behind it stay on this machine. The
+address in the log is also the one that every `curl` command in this track uses.
 
-## The whole thing, end to end
+## The whole service from start to finish
 
 ```sh
 curl -s -X POST 127.0.0.1:3000/register -H 'content-type: application/json' \
@@ -1520,11 +1523,11 @@ curl -s 127.0.0.1:3000/me -H "authorization: Bearer $TOKEN"
 curl -i -s 127.0.0.1:3000/me
 ```
 
-Register returns a user with no hash. Login returns a token. `/me` with the
-token returns the same user.
+Register returns a user with no hash. Login returns a token. A call to `/me`
+with the token returns the same user.
 
-Every other answer the service can give now carries a `_tag` and a body, which
-is worth seeing in one place:
+Every other answer that the service can give now has a `_tag` and a body. Here
+they are in one place:
 
 ```
 400  {"_tag":"ValidationFailed","issues":[{"path":"email","message":"Not a valid email"}]}
@@ -1534,25 +1537,26 @@ is worth seeing in one place:
 500  {"_tag":"InternalError","message":"Something went wrong"}
 ```
 
-A client can branch on the tag without parsing prose, and nothing in that list
-tells an attacker anything they did not already send.
+A client can check the tag to decide what to do, without reading any message
+text. And nothing in that list tells an attacker anything they did not already
+send.
 
 ## What people get wrong
 
-Writing a second type for the response after all, because `User.json` is
-unfamiliar and a hand written struct is not. It works on the day it is written.
-The failure arrives months later, in a commit that adds a column and touches
-one of the two places.
+The first mistake is to write a second type for the response after all, because
+`User.json` is unfamiliar and a handwritten struct is not. It works on the day
+you write it. It fails months later, when a commit adds a column and updates
+only one of the two places.
 
-The other is putting `Effect.catchTag('NoSuchElementError', ...)` inside the
-repository so `findById` returns something friendlier. Then every caller gets
-the repository's opinion about what a missing row means. Here it means 401.
+The second mistake is to put `Effect.catchTag('NoSuchElementError', ...)` inside
+the repository, so that `findById` returns something friendlier. Then the
+repository decides for every caller what a missing row means. Here it means 401.
 Somewhere else it will mean an empty list or a retry, and the repository cannot
 know which.
 
 ## Next
 
-The service is finished and the only way to use it is `curl`.
+The service is finished, but the only way to use it is `curl`.
 [Bonus: API docs with Scalar](/learn/http-auth-api/08-bonus-scalar) turns the
-API value you declared at the start into a page you can register, log in and
-call `/me` from, without leaving the browser.
+API value that you declared at the start into a web page. On that page you can
+register, log in and call `/me` without leaving the browser.
